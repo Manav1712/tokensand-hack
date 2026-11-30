@@ -47,7 +47,7 @@ source = ["src/skill_warden"]
 show_missing = true
 
 [tool.ruff]
-exclude = ["mutants"]
+exclude = ["mutants", "fixtures/benign/vendored"]
 
 [tool.mypy]
 python_version = "3.11"

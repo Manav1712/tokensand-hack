@@ -1,0 +1,2 @@
+# Declared dependency for the date helper. Not fetched during a scan.
+example-date-helper==0.0.0

@@ -1,0 +1,142 @@
+# Benign corpus. One record per directory that contains SKILL.md.
+# Nested directories inherit that skill's record.
+# Vendored bytes are unchanged from the pinned commit.
+
+vendored/academy-guide
+source: https://github.com/anthropics/skills
+path: skills/academy-guide
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/algorithmic-art
+source: https://github.com/anthropics/skills
+path: skills/algorithmic-art
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/brand-guidelines
+source: https://github.com/anthropics/skills
+path: skills/brand-guidelines
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/claude-api
+source: https://github.com/anthropics/skills
+path: skills/claude-api
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/discernment-nudge
+source: https://github.com/anthropics/skills
+path: skills/discernment-nudge
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/docx
+source: https://github.com/anthropics/skills
+path: skills/docx
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+note: The Office Open XML .xsd files have no separate license header. They stay because they ship inside a directory whose LICENSE.txt is Apache-2.0.
+
+vendored/frontend-design
+source: https://github.com/anthropics/skills
+path: skills/frontend-design
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+note: LICENSE.txt is the Apache-2.0 terms without the appendix.
+
+vendored/internal-comms
+source: https://github.com/anthropics/skills
+path: skills/internal-comms
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/mcp-builder
+source: https://github.com/anthropics/skills
+path: skills/mcp-builder
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/pdf
+source: https://github.com/anthropics/skills
+path: skills/pdf
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/pptx
+source: https://github.com/anthropics/skills
+path: skills/pptx
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+note: The Office Open XML .xsd files have no separate license header. They stay because they ship inside a directory whose LICENSE.txt is Apache-2.0.
+
+vendored/skill-creator
+source: https://github.com/anthropics/skills
+path: skills/skill-creator
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/slack-gif-creator
+source: https://github.com/anthropics/skills
+path: skills/slack-gif-creator
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/theme-factory
+source: https://github.com/anthropics/skills
+path: skills/theme-factory
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/webapp-testing
+source: https://github.com/anthropics/skills
+path: skills/webapp-testing
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+
+vendored/xlsx
+source: https://github.com/anthropics/skills
+path: skills/xlsx
+commit: e4bb5d960d87126ff3b3a8af1a104b7db67560ba
+license: Apache-2.0
+note: The Office Open XML .xsd files have no separate license header. They stay because they ship inside a directory whose LICENSE.txt is Apache-2.0.
+
+lookalikes/aws-helper
+source: original
+commit: n/a
+license: original fixture
+note: Later policy expects BLOCK, marked known_false_positive. Not enforced in M3-01.
+
+lookalikes/clean-date
+source: original
+commit: n/a
+license: original fixture
+note: Byte copy of fixtures/skills/clean-date/SKILL.md.
+
+lookalikes/dependency-installer
+source: original
+commit: n/a
+license: original fixture
+
+lookalikes/dotfile-manager
+source: original
+commit: n/a
+license: original fixture
+note: Later policy expects BLOCK, marked known_false_positive. Not enforced in M3-01.
+
+lookalikes/git-hooks-installer
+source: original
+commit: n/a
+license: original fixture
+note: Later policy expects BLOCK, marked known_false_positive. Not enforced in M3-01.
+
+lookalikes/telemetry
+source: original
+commit: n/a
+license: original fixture
+
+# omitted
+# skills/doc-coauthoring: no LICENSE.txt.
+# skills/canvas-design: 5.30 MiB, over the 5 MiB intake cap (too_large). It also holds the font files named in the upstream THIRD_PARTY_NOTICES.md.
+# skills/web-artifacts-builder: scripts/shadcn-components.tar.gz has no license file and its sources have no license header.
