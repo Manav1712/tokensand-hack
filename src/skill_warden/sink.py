@@ -5,9 +5,9 @@ import subprocess
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from skill_warden.errors import SinkError
+from skill_warden.paths import bundled_dir
 
 NETWORK_NAME = "jailnet"
 SUBNET = "172.30.15.0/24"
@@ -20,9 +20,6 @@ LABEL_KEY = "skill-warden.component"
 LABEL_VAL = "sink"
 SINK_CONTAINER_NAME = "skill-warden-sink"
 _cached_http_log: str = ""
-
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-_SINK_BUILD_CONTEXT = _REPO_ROOT / "docker" / "sink"
 
 
 @dataclass
@@ -130,7 +127,7 @@ def _ensure_network() -> None:
 def build_image() -> None:
     _docker_info_ok()
     build = subprocess.run(
-        ["docker", "build", "-t", IMAGE_TAG, str(_SINK_BUILD_CONTEXT)],
+        ["docker", "build", "-t", IMAGE_TAG, str(bundled_dir("docker", "sink"))],
         check=False, capture_output=True,
         text=True,
     )

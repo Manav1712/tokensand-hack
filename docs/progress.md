@@ -6,6 +6,9 @@ Read this first when you come back. The plan is `docs/milestones.md`, the design
 
 Newest first. Two lines per session: where you stopped, and what's next.
 
+- **2026-11-27:**
+  - **Stopped:** Defect #10. `bundled_dir` loads `docker/jail` and `docker/sink` from the package, and `sink.build_image` uses that path. `parents[2]` is gone from `src`. `pipx install .` then, from `/tmp`, `memory-poison` exits 20 `high_finding` and `clean-date` exits 0 ALLOW `clean`. `pytest -m packaging` (4 passed) and `pytest -m docker` (23 passed).
+  - **Next:** M3-01 Benign corpus. There is no end-to-end detonation until M6-04. M6-01 still moves the jail modules into `detonate/` and adds content-addressed image tags.
 - **2026-11-10:**
   - **Stopped:** M2-14. ClickHouse, the hackathon modules, v1 `content_hash`, and `jail.detonate` are gone. `--detonate` is BLOCK `tool_error` `detonation_unavailable` until M6-04. The acceptance grep over `src`, `tests`, and `pyproject.toml` is clean. `PATH=.venv/bin:$PATH .venv/bin/python -m pytest -q` exits 0 (382 passed).
   - **Next:** M3-01 Benign corpus. M1 acceptance is still open for `pipx install`. There is no end-to-end detonation until M6-04.
@@ -91,15 +94,15 @@ Limit: one task in **Now**, two at most.
 
 - **Now:** M3-01 Benign corpus.
 - **Next:** M3-02 Static eval and the ratchet.
-- **Later:** M3–M10 in order. M1 acceptance (`pipx install`) is still open. There is no end-to-end detonation until M6-04. Docker build contexts still use `parents[2]` until M6-01.
+- **Later:** M3–M10 in order. There is no end-to-end detonation until M6-04. Content-addressed image tags and the `detonate/` package move stay in M6-01.
 
 ## Milestones
 
 | Milestone | State | Notes |
 | --- | --- | --- |
 | M0 Hackathon baseline | done | 169 tests passed on 14 October 2026. Commits `8a0f168` (code) and `3274e8b` (plans) |
-| M1 Walking skeleton | in progress | M1-01 through M1-10 done. Acceptance still open for `pipx install` and `scan --detonate` from the CLI. `scripts/ci.py pr` exits 0 |
-| M2 Fail-closed core | in progress | M2-01 through M2-14 done. Acceptance still open for the Docker `parents[2]` half of defect #10 |
+| M1 Walking skeleton | in progress | M1-01 through M1-10 done. `pipx install .` recorded on 2026-11-27. `scan --detonate` stays unavailable until M6-04 |
+| M2 Fail-closed core | in progress | M2-01 through M2-14 done. Defect #10 no longer uses `parents[2]`. Content-addressed tags remain M6-01 |
 | M3 Detection quality | not started | |
 | M4 Bring your own model | not started | |
 | M5 Living with false positives | not started | |
@@ -146,7 +149,7 @@ Fail-closed core. Do these in order, one at a time. Tick a box when that task's 
 Two paths share the jail:
 
 - **CLI:** `skill-warden scan` discovers skills, then `pipeline.scan` inventories the tree, hashes it with `content_hash_v2`, normalizes text, and runs the fail-closed static stage. `--llm` calls the crude reader on normalized text only. `--detonate` is BLOCK `detonation_unavailable` until M6-04. A scan can append one row to `<data dir>/history.sqlite3`.
-- **Jail:** `jail.plan` and `pack_skill` remain. `jail.detonate` is gone until M6-04. The sink is still the fixed network `jailnet`.
+- **Jail:** `jail.plan` and `pack_skill` remain. `jail.detonate` is gone until M6-04. The sink is still the fixed network `jailnet`. Its build context is package data (`skill_warden/docker/sink`), not a walk up from the source file.
 - **Checks:** `python scripts/ci.py pr` runs ruff, then `ci.py types`, then `ci.py imports`, then `ci.py coverage`, then `ci.py mutate --changed`. `types` is `mypy --strict` on the v2 module list in `[tool.mypy] files`. `imports` is import-linter. Coverage runs the unit and docker tests under branch coverage and requires 90% overall and 100% on `redact.py`, `hashing.py`, `policy.py`, and `static/semgrep.py`. `mutate --changed` diffs against `origin/main` when that ref exists, otherwise local `main`. The workflow fetches full history so a pull request has `origin/main`. Mutation kill rate is 100% on `policy.py` and at least 90% on the other core files. `ci.py test` and `ci.py docker` still run those suites on their own. The docker tests that remain cover the sink and the observer. They do not start ClickHouse.
 - **Known defects:** the 21 rows of architecture §17.1. Each is fixed by a milestone task.
 
@@ -181,3 +184,4 @@ Two paths share the jail:
 | 2026-11-10 | M2-12. The memory rule matches `./MEMORY.md`, and a zero-width character in the name is caught on the normalized copy. |
 | 2026-11-10 | M2-13. The pipeline runs intake, the normalized copy, and the fail-closed static stage. Later stages skip once a block is certain, unless `--full`. |
 | 2026-11-10 | M2-14. ClickHouse and the hackathon modules are gone. `--detonate` stays unavailable until M6-04. |
+| 2026-11-27 | Defect #10. Jail and sink Docker contexts ship in the package. `pipx install .` scans `memory-poison` to BLOCK and `clean-date` to ALLOW from outside the repository. |
