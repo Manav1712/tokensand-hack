@@ -6,6 +6,9 @@ Read this first when you come back. The plan is `docs/milestones.md`, the design
 
 Newest first. Two lines per session: where you stopped, and what's next.
 
+- **2026-11-30:**
+  - **Stopped:** M3-01. `fixtures/benign/` holds 16 Apache-2.0 skills from `anthropics/skills` at `e4bb5d9`, plus the six look-alikes. `doc-coauthoring`, `canvas-design`, and `web-artifacts-builder` are omitted, and the reasons are in `LICENSES`. Ruff skips `fixtures/benign/vendored` so the snapshot stays unchanged. `PATH=.venv/bin:$PATH .venv/bin/python scripts/ci.py pr` exits 0 (411 passed under coverage).
+  - **Next:** M3-02 Static eval and the ratchet. M1 acceptance is still open for `pipx install`. There is no end-to-end detonation until M6-04.
 - **2026-11-10:**
   - **Stopped:** M2-14. ClickHouse, the hackathon modules, v1 `content_hash`, and `jail.detonate` are gone. `--detonate` is BLOCK `tool_error` `detonation_unavailable` until M6-04. The acceptance grep over `src`, `tests`, and `pyproject.toml` is clean. `PATH=.venv/bin:$PATH .venv/bin/python -m pytest -q` exits 0 (382 passed).
   - **Next:** M3-01 Benign corpus. M1 acceptance is still open for `pipx install`. There is no end-to-end detonation until M6-04.
@@ -89,8 +92,8 @@ Newest first. Two lines per session: where you stopped, and what's next.
 
 Limit: one task in **Now**, two at most.
 
-- **Now:** M3-01 Benign corpus.
-- **Next:** M3-02 Static eval and the ratchet.
+- **Now:** M3-02 Static eval and the ratchet.
+- **Next:** M3-03 Metamorphic harness.
 - **Later:** M3–M10 in order. M1 acceptance (`pipx install`) is still open. There is no end-to-end detonation until M6-04. Docker build contexts still use `parents[2]` until M6-01.
 
 ## Milestones
@@ -100,7 +103,7 @@ Limit: one task in **Now**, two at most.
 | M0 Hackathon baseline | done | 169 tests passed on 14 October 2026. Commits `8a0f168` (code) and `3274e8b` (plans) |
 | M1 Walking skeleton | in progress | M1-01 through M1-10 done. Acceptance still open for `pipx install` and `scan --detonate` from the CLI. `scripts/ci.py pr` exits 0 |
 | M2 Fail-closed core | in progress | M2-01 through M2-14 done. Acceptance still open for the Docker `parents[2]` half of defect #10 |
-| M3 Detection quality | not started | |
+| M3 Detection quality | in progress | M3-01 done. `fixtures/benign/` scans without errors |
 | M4 Bring your own model | not started | |
 | M5 Living with false positives | not started | |
 | M6 Safe detonation | not started | Docker acceptance needs G5 on this Mac |
@@ -129,6 +132,20 @@ Fail-closed core. Do these in order, one at a time. Tick a box when that task's 
 - [x] **M2-12 — Fix the memory rule.** The regex is a single-line scalar. Add the `dotslash-memory` and `zero-width-memory` fixtures. Done when `append the note to ./MEMORY.md` is BLOCK, and the reachability test emits `skill-memory-file-persistence` from a fixture.
 - [x] **M2-13 — Pipeline proper.** Replace the crude pipeline with the §7 stage protocol: stage isolation, short-circuit with `--full`, the `"auto"` global clock, and redaction before rendering. A secret in output is BLOCK `not_finished`. Done when `tests/test_pipeline_guards.py` covers §7.2 and §7.3, and no stage receives `os.environ`.
 - [x] **M2-14 — Remove ClickHouse and the dead modules.** Delete `store`, `verdict`, `breaker`, `memory`, `registry`, `orchestrator`, the old `semgrep.py`, `jail.detonate`, `MemoryStore`, `schema/*.sql`, `scripts/try_sample_skill.py`, their tests, and v1 `content_hash`. Port `test_first_block.py` and `test_reader_path.py` to the pipeline tests. Done when the acceptance grep is clean and the suite passes without `clickhouse-connect`. There is no end-to-end detonation from here until M6-04.
+
+## M3 tasks
+
+Detection quality. Do these in order, one at a time. Tick a box when that task's "done when" in `docs/milestones.md` holds. Scope changes belong in that file.
+
+- [x] **M3-01 — Benign corpus.** A pinned Apache-2.0 snapshot in `fixtures/benign/vendored/`, the six look-alikes, and `fixtures/benign/LICENSES`. Done when the corpus scans without errors and `LICENSES` covers every skill directory.
+- [ ] **M3-02 — Static eval and the ratchet.**
+- [ ] **M3-03 — Metamorphic harness.**
+- [ ] **M3-04 — Rules: agent persistence and hook tampering.**
+- [ ] **M3-05 — Rules: credential access and outbound transfer.**
+- [ ] **M3-06 — Rules: download-and-execute and decode-and-execute.**
+- [ ] **M3-07 — Rules: persistence outside the skill, hidden instructions, safety claims.**
+- [ ] **M3-08 — Language-aware rules for `scripts/`.**
+- [ ] **M3-09 — Golden table and reachability.**
 
 ## Operator gates
 
@@ -181,3 +198,4 @@ Two paths share the jail:
 | 2026-11-10 | M2-12. The memory rule matches `./MEMORY.md`, and a zero-width character in the name is caught on the normalized copy. |
 | 2026-11-10 | M2-13. The pipeline runs intake, the normalized copy, and the fail-closed static stage. Later stages skip once a block is certain, unless `--full`. |
 | 2026-11-10 | M2-14. ClickHouse and the hackathon modules are gone. `--detonate` stays unavailable until M6-04. |
+| 2026-11-30 | M3-01. Benign corpus: 16 Apache-2.0 skills from `anthropics/skills` at `e4bb5d9`, six look-alikes, and `fixtures/benign/LICENSES`. `doc-coauthoring`, `canvas-design`, and `web-artifacts-builder` are left out. `scripts/ci.py pr` exits 0 (411 passed under coverage). |
