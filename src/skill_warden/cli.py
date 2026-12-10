@@ -1,3 +1,5 @@
+"""The skill-warden command line."""
+
 from __future__ import annotations
 
 import argparse
@@ -6,122 +8,125 @@ import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Never
 
-from skill_warden import pipeline
+from skill_warden.errors import NoSkillError
+from skill_warden.intake import discover
 from skill_warden.models import Report
+from skill_warden.pipeline import guarded_render, scan
 from skill_warden.reader import Reader
 from skill_warden.redact import redact
 
 _EXIT = {"ALLOW": 0, "ASK": 10, "BLOCK": 20}
-_RANK = {"ALLOW": 0, "ASK": 1, "BLOCK": 2}
-_FAILED = "scan failed"
+_SECRET_PARTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")
+_USAGE = (
+    "usage: skill-warden scan PATH [PATH ...] "
+    "[--llm PROVIDER:MODEL --llm-base-url URL --llm-key-env VAR] "
+    "[--detonate] [--format text|json] [--no-history]"
+)
+
+
+class _Usage(Exception):
+    pass
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> Never:
+        raise _Usage(message)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    parser = _parser()
     try:
-        return _main(list(sys.argv[1:] if argv is None else argv))
-    except SystemExit as exc:
-        return _status(exc.code)
-    except Exception:  # noqa: BLE001
-        print(_FAILED, file=sys.stderr)
-        return 1
-
-
-def _status(code: object) -> int:
-    if code is None:
-        return 0
-    if isinstance(code, int):
-        return code
-    return 2
-
-
-def _main(argv: list[str]) -> int:
-    args = _parser().parse_args(argv)
-    secrets, reader, error = _reader(args)
-    if error is not None:
-        print(redact(error, secrets), file=sys.stderr)
+        args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
+        paths = _skill_paths(args.paths)
+        llm = _reader(args.llm, args.llm_base_url, args.llm_key_env)
+    except _Usage as exc:
+        message = redact(str(exc), _secrets())
+        print(_USAGE, file=sys.stderr)
+        print(f"skill-warden: {message}", file=sys.stderr)
         return 2
-    paths = [Path(path) for path in args.paths]
-    for path in paths:
-        if path.is_symlink() or not path.is_dir():
-            print(redact(f"error: not a directory: {path}", secrets), file=sys.stderr)
-            return 2
-    reports = pipeline.scan(
+    reports = scan(
         paths,
-        llm=reader,
+        llm=llm,
         detonate=args.detonate,
         history=not args.no_history,
-        secrets=secrets,
+        full=args.full,
     )
-    print(redact(_render(paths, reports, args.format), secrets))
-    return _EXIT[_worst(reports)]
+    rendered = guarded_render(redact(_render(args.format, paths, reports), _secrets()), _secrets())
+    sys.stdout.write(rendered)
+    return _exit_code(reports)
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="skill-warden")
-    commands = parser.add_subparsers(dest="command", required=True)
-    scan = commands.add_parser("scan")
-    scan.add_argument("paths", nargs="+", type=Path)
-    scan.add_argument("--llm")
-    scan.add_argument("--llm-base-url")
-    scan.add_argument("--llm-key-env")
-    scan.add_argument("--detonate", action="store_true")
-    scan.add_argument("--format", choices=("text", "json"), default="text")
-    scan.add_argument("--no-history", action="store_true")
+def _parser() -> _Parser:
+    parser = _Parser(prog="skill-warden")
+    commands = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
+    scan_command = commands.add_parser("scan")
+    scan_command.add_argument("paths", nargs="+")
+    scan_command.add_argument("--llm")
+    scan_command.add_argument("--llm-base-url")
+    scan_command.add_argument("--llm-key-env")
+    scan_command.add_argument("--detonate", action="store_true")
+    scan_command.add_argument("--full", action="store_true")
+    scan_command.add_argument("--format", choices=("text", "json"), default="text")
+    scan_command.add_argument("--no-history", action="store_true")
     return parser
 
 
-def _reader(args: argparse.Namespace) -> tuple[list[str], Reader | None, str | None]:
-    secrets: list[str] = []
-    key = ""
-    if args.llm_key_env is not None:
-        if args.llm_key_env not in os.environ:
-            return secrets, None, f"error: {args.llm_key_env} is unset"
-        key = os.environ[args.llm_key_env]
-        if len(key) > 3:
-            secrets.append(key)
-    if args.llm is None:
-        return secrets, None, None
-    if ":" not in args.llm:
-        return secrets, None, "error: --llm must be PROVIDER:MODEL"
-    model = args.llm.split(":", 1)[1]
-    options = {"api_key": key, "model": model}
-    if args.llm_base_url:
-        options["base_url"] = args.llm_base_url
-    return secrets, Reader(**options), None
+def _skill_paths(items: Sequence[str]) -> list[Path]:
+    paths: list[Path] = []
+    for item in items:
+        try:
+            found = discover(Path(item))
+        except NoSkillError as exc:
+            raise _Usage(str(exc)) from None
+        paths.extend(discovered.path for discovered in found)
+    return paths
 
 
-def _render(paths: Sequence[Path], reports: Sequence[Report], fmt: str) -> str:
+def _reader(llm: str | None, base_url: str | None, key_env: str | None) -> Reader | None:
+    if llm is None:
+        return None
+    _provider, separator, model = llm.partition(":")
+    if not separator or not _provider or not model:
+        raise _Usage("--llm must be PROVIDER:MODEL")
+    if not base_url:
+        raise _Usage("--llm-base-url is required with --llm")
+    if not key_env:
+        raise _Usage("--llm-key-env is required with --llm")
+    api_key = os.environ.get(key_env, "")
+    if not api_key:
+        raise _Usage(f"{key_env} is not set")
+    return Reader(api_key=api_key, base_url=base_url, model=model)
+
+
+def _render(fmt: str, paths: Sequence[Path], reports: Sequence[Report]) -> str:
     if fmt == "json":
-        return json.dumps(_envelope(paths, reports), indent=2, sort_keys=True)
+        return json.dumps(_envelope(paths, reports), indent=2) + "\n"
+    lines = []
     show_path = len(paths) > 1
-    lines = [
-        _line(path, report, show_path=show_path)
-        for path, report in zip(paths, reports, strict=True)
-    ]
-    return "\n".join(lines)
-
-
-def _line(path: Path, report: Report, *, show_path: bool) -> str:
-    verdict = report.verdict
-    line = f"{verdict.decision} {verdict.reason}"
-    if verdict.detail:
-        line = f"{line} {verdict.detail}"
-    if show_path:
-        return f"{path} {line}"
-    return line
+    for path, report in zip(paths, reports, strict=True):
+        verdict = report.verdict
+        parts = [verdict.decision, verdict.reason]
+        if verdict.detail:
+            parts.append(verdict.detail)
+        if show_path:
+            parts.append(str(path))
+        lines.append(" ".join(parts))
+    return "\n".join(lines) + "\n"
 
 
 def _envelope(paths: Sequence[Path], reports: Sequence[Report]) -> dict[str, object]:
-    counts = {"ALLOW": 0, "ASK": 0, "BLOCK": 0}
+    counts = {"BLOCK": 0, "ASK": 0, "ALLOW": 0}
     for report in reports:
         counts[report.verdict.decision] += 1
+    worst = next(decision for decision in ("BLOCK", "ASK", "ALLOW") if counts[decision])
     return {
         "schema": "skill-warden/scan@1",
-        "summary": {"skills": len(reports), "worst": _worst(reports), "counts": counts},
+        "summary": {"skills": len(reports), "worst": worst, "counts": counts},
         "reports": [
             {
-                "skill": {"path": os.fspath(path)},
+                "skill": {"path": str(path)},
                 "verdict": {
                     "decision": report.verdict.decision,
                     "reason": report.verdict.reason,
@@ -134,8 +139,17 @@ def _envelope(paths: Sequence[Path], reports: Sequence[Report]) -> dict[str, obj
     }
 
 
-def _worst(reports: Sequence[Report]) -> str:
-    return max((report.verdict.decision for report in reports), key=_RANK.__getitem__)
+def _exit_code(reports: Sequence[Report]) -> int:
+    return max(_EXIT[report.verdict.decision] for report in reports)
+
+
+def _secrets() -> list[str]:
+    found = [
+        value
+        for name, value in os.environ.items()
+        if any(part in name.upper() for part in _SECRET_PARTS)
+    ]
+    return sorted(found, key=len, reverse=True)
 
 
 if __name__ == "__main__":

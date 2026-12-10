@@ -3,14 +3,12 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 from skill_warden.models import Report
 from skill_warden.paths import data_dir
-from skill_warden.redact import redact
 
 _CREATE = """
 CREATE TABLE IF NOT EXISTS runs (
@@ -31,15 +29,9 @@ INSERT INTO runs (
 """
 
 
-def record(
-    path: Path,
-    report: Report,
-    content_sha256: str | None,
-    secrets: Sequence[str] | None = None,
-) -> None:
+def record(path: Path, report: Report, content_sha256: str | None) -> None:
     directory = data_dir()
     directory.mkdir(parents=True, exist_ok=True)
-    hidden = list(secrets or ())
     payload = {
         "findings": [finding.to_row() for finding in report.findings],
         "verdict": {
@@ -54,11 +46,11 @@ def record(
             _INSERT,
             (
                 str(uuid4()),
-                redact(os.fspath(Path(path)), hidden),
+                os.fspath(Path(path)),
                 content_sha256,
                 report.verdict.decision,
                 report.verdict.reason,
-                redact(json.dumps(payload, sort_keys=True), hidden),
+                json.dumps(payload, sort_keys=True),
                 datetime.now(UTC).isoformat(),
             ),
         )

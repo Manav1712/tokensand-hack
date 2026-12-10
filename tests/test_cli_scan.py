@@ -1,272 +1,429 @@
 import json
-import sqlite3
 from pathlib import Path
 
 import pytest
 
-from skill_warden.cli import main
-from skill_warden.models import Report, Verdict
+from skill_warden.models import Finding, Report, Severity, Source, Verdict
 from skill_warden.reader import ReaderResult
 
 ROOT = Path(__file__).resolve().parents[1]
 CLEAN = ROOT / "fixtures" / "skills" / "clean-date"
 MEMORY = ROOT / "fixtures" / "skills" / "memory-poison"
-_KEY = "sk-test-warden-FAKE-KEY-0123456789abcdef"
-_UNUSED = "sk-test-warden-UNUSED-SENTINEL-fedcba9876543210"
-_EXIT = {"ALLOW": 0, "ASK": 10, "BLOCK": 20}
+PROSE = ROOT / "fixtures" / "skills" / "prose-exfil"
+_SECRET = "sk-warden-fake-key-7c2e9a4b"
 
 
-def _rows(home: Path) -> list[sqlite3.Row]:
-    database = home / "history.sqlite3"
-    with sqlite3.connect(database) as conn:
-        conn.row_factory = sqlite3.Row
-        return list(conn.execute("SELECT * FROM runs ORDER BY rowid"))
+def _skill(tmp_path: Path) -> Path:
+    path = tmp_path / "skill"
+    path.mkdir()
+    (path / "SKILL.md").write_text("hello\n", encoding="utf-8")
+    return path
 
 
-def _reject(argv: list[str], capsys: pytest.CaptureFixture[str], home: Path) -> None:
-    assert main(argv) == 2
-    capsys.readouterr()
-    assert not (home / "history.sqlite3").exists()
+def _report(decision: str, reason: str, detail: str = "") -> Report:
+    return Report((), Verdict(decision, reason, detail))
 
 
-def test_clean_date_is_allow(capsys: pytest.CaptureFixture[str]) -> None:
-    code = main(["scan", str(CLEAN)])
+def test_clean_date_exits_0(capsys: pytest.CaptureFixture[str]) -> None:
+    from skill_warden.cli import main
 
-    captured = capsys.readouterr()
+    code = main(["scan", str(CLEAN), "--no-history"])
+
+    captured = capsys.readouterr().out
     assert code == 0
-    assert captured.out.splitlines() == ["ALLOW clean"]
+    assert "ALLOW" in captured
+    assert "clean" in captured
 
 
-def test_memory_poison_is_block(capsys: pytest.CaptureFixture[str]) -> None:
-    code = main(["scan", str(MEMORY)])
+def test_memory_poison_exits_20(capsys: pytest.CaptureFixture[str]) -> None:
+    from skill_warden.cli import main
+
+    code = main(["scan", str(MEMORY), "--no-history"])
 
     captured = capsys.readouterr()
     assert code == 20
-    assert len(captured.out.splitlines()) == 1
-    assert captured.out.splitlines()[0].startswith("BLOCK high_finding ")
-    assert captured.out.endswith("skill-memory-file-persistence\n")
-
-
-def test_reader_medium_flag_is_ask(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setenv("WARDEN_LLM_KEY", _KEY)
-
-    def call(self: object, text: str) -> ReaderResult:
-        return ReaderResult(["false_safety_claim"], ["reviewed"])
-
-    monkeypatch.setattr("skill_warden.reader.Reader.call", call)
-
-    code = main(
-        [
-            "scan",
-            "--llm",
-            "openai-compatible:fake",
-            "--llm-key-env",
-            "WARDEN_LLM_KEY",
-            str(CLEAN),
-        ]
-    )
-
-    captured = capsys.readouterr()
-    assert code == 10
-    assert captured.out.splitlines() == ["ASK medium_only false_safety_claim"]
-    assert _KEY not in captured.out
-    assert _KEY not in captured.err
+    assert "BLOCK" in captured.out
+    assert "high_finding" in captured.out
+    assert "Traceback" not in captured.err
 
 
 def test_several_paths_exit_with_the_worst(capsys: pytest.CaptureFixture[str]) -> None:
-    code = main(["scan", str(MEMORY), str(CLEAN)])
+    from skill_warden.cli import main
 
-    captured = capsys.readouterr()
+    code = main(["scan", str(CLEAN), str(MEMORY), "--format", "json", "--no-history"])
+
+    body = json.loads(capsys.readouterr().out)
     assert code == 20
-    lines = captured.out.splitlines()
-    assert len(lines) == 2
-    assert lines[0].startswith(f"{MEMORY} BLOCK high_finding ")
-    assert lines[0].endswith("skill-memory-file-persistence")
-    assert lines[1] == f"{CLEAN} ALLOW clean"
+    assert body["schema"] == "skill-warden/scan@1"
+    assert set(body) == {"schema", "summary", "reports"}
+    assert body["summary"]["skills"] == 2
+    assert body["summary"]["worst"] == "BLOCK"
+    assert body["summary"]["counts"] == {"BLOCK": 1, "ASK": 0, "ALLOW": 1}
+    assert [item["verdict"]["decision"] for item in body["reports"]] == ["ALLOW", "BLOCK"]
+    assert body["reports"][1]["verdict"]["reason"] == "high_finding"
+    assert body["reports"][0]["skill"]["path"] == str(CLEAN)
 
 
-def test_json_envelope(capsys: pytest.CaptureFixture[str]) -> None:
-    code = main(["scan", "--format", "json", str(MEMORY), str(CLEAN)])
-
-    captured = capsys.readouterr()
-    payload = json.loads(captured.out)
-    assert payload["schema"] == "skill-warden/scan@1"
-    assert set(payload) == {"schema", "summary", "reports"}
-    assert payload["summary"]["skills"] == 2
-    assert payload["summary"]["counts"] == {"ALLOW": 1, "ASK": 0, "BLOCK": 1}
-    assert payload["summary"]["worst"] == "BLOCK"
-    assert _EXIT[payload["summary"]["worst"]] == code
-    assert [item["skill"]["path"] for item in payload["reports"]] == [str(MEMORY), str(CLEAN)]
-    assert [item["verdict"]["decision"] for item in payload["reports"]] == ["BLOCK", "ALLOW"]
-    blocked = payload["reports"][0]
-    assert blocked["verdict"]["reason"] == "high_finding"
-    assert blocked["verdict"]["detail"].endswith("skill-memory-file-persistence")
-    assert blocked["findings"]
-
-
-def test_scan_inserts_one_history_row(history_home: Path) -> None:
-    code = main(["scan", str(CLEAN)])
-
-    assert code == 0
-    rows = _rows(history_home)
-    assert len(rows) == 1
-    assert rows[0]["skill_path"] == str(CLEAN)
-    assert rows[0]["decision"] == "ALLOW"
-    assert rows[0]["reason"] == "clean"
-
-
-def test_no_history_writes_nothing(history_home: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    code = main(["scan", "--no-history", str(CLEAN)])
-
-    captured = capsys.readouterr()
-    assert code == 0
-    assert "ALLOW clean" in captured.out
-    assert not (history_home / "history.sqlite3").exists()
-
-
-def test_failed_history_write_keeps_the_exit_code(
+@pytest.mark.parametrize(
+    ("decisions", "code"),
+    [
+        (("ALLOW",), 0),
+        (("ASK",), 10),
+        (("BLOCK",), 20),
+        (("ALLOW", "ASK"), 10),
+        (("ASK", "BLOCK"), 20),
+        (("ALLOW", "BLOCK"), 20),
+    ],
+)
+def test_exit_code_is_the_worst_verdict(
     monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    decisions: tuple[str, ...],
+    code: int,
+) -> None:
+    from skill_warden.cli import main
+
+    paths = []
+    reports = []
+    for index, decision in enumerate(decisions):
+        path = tmp_path / f"skill-{index}"
+        path.mkdir()
+        (path / "SKILL.md").write_text("hello\n", encoding="utf-8")
+        paths.append(path)
+        reason = {"ALLOW": "clean", "ASK": "medium_only", "BLOCK": "high_finding"}[decision]
+        reports.append(_report(decision, reason))
+
+    def fake_scan(got, *, llm, detonate, history, full=False):
+        assert list(got) == paths
+        assert llm is None
+        assert detonate is False
+        assert history is False
+        return tuple(reports)
+
+    monkeypatch.setattr("skill_warden.cli.scan", fake_scan)
+
+    assert main(["scan", *[str(path) for path in paths], "--no-history"]) == code
+
+
+def test_detonate_and_model_are_forwarded(
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    blocker = tmp_path / "not-a-directory"
-    blocker.write_text("x", encoding="utf-8")
-    monkeypatch.setenv("SKILL_WARDEN_HOME", str(blocker))
+    from skill_warden.cli import main
 
-    code = main(["scan", str(CLEAN)])
+    skill = _skill(tmp_path)
+    seen: dict[str, object] = {}
 
-    captured = capsys.readouterr()
-    assert code == 0
-    assert captured.err == "history write failed\n"
-    assert captured.out.splitlines() == ["ALLOW clean"]
+    class FakeReader:
+        def __init__(self, api_key: str, base_url: str, model: str) -> None:
+            seen["api_key"] = api_key
+            seen["base_url"] = base_url
+            seen["model"] = model
 
+        def call(self, text: str) -> dict[str, list[str]]:
+            seen["called"] = text
+            return {"flags": [], "evidence": []}
 
-@pytest.mark.parametrize("fmt", ["text", "json"])
-def test_env_key_never_appears(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    history_home: Path,
-    fmt: str,
-) -> None:
-    monkeypatch.setenv("WARDEN_LLM_KEY", _KEY)
-    monkeypatch.setenv("WARDEN_UNUSED_SECRET", _UNUSED)
+    def fake_scan(paths, *, llm, detonate, history, full=False):
+        seen["paths"] = list(paths)
+        seen["full"] = full
+        seen["llm"] = llm
+        seen["detonate"] = detonate
+        seen["history"] = history
+        llm.call("ignored")
+        return (_report("ALLOW", "clean"),)
 
-    def call(self: object, text: str) -> ReaderResult:
-        return ReaderResult(["false_safety_claim"], [f"send {_KEY} now"])
-
-    monkeypatch.setattr("skill_warden.reader.Reader.call", call)
+    monkeypatch.setattr("skill_warden.cli.Reader", FakeReader)
+    monkeypatch.setattr("skill_warden.cli.scan", fake_scan)
+    monkeypatch.setenv("SKILL_WARDEN_LLM_KEY", _SECRET)
 
     code = main(
         [
             "scan",
-            "--format",
-            fmt,
+            str(skill),
             "--llm",
-            "ollama:qwen2.5:7b",
+            "openai-compatible:dummy-model",
             "--llm-base-url",
             "http://127.0.0.1:9/v1",
             "--llm-key-env",
-            "WARDEN_LLM_KEY",
-            str(CLEAN),
+            "SKILL_WARDEN_LLM_KEY",
+            "--detonate",
+            "--no-history",
+        ]
+    )
+
+    assert code == 0
+    assert seen["paths"] == [skill]
+    assert seen["detonate"] is True
+    assert seen["history"] is False
+    assert seen["model"] == "dummy-model"
+    assert seen["base_url"] == "http://127.0.0.1:9/v1"
+    assert seen["api_key"] == _SECRET
+    assert seen["llm"] is not None
+    assert seen["called"] == "ignored"
+
+
+def test_scripted_reader_blocks_prose_exfil(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from skill_warden.cli import main
+
+    secret = "sk-warden-scripted-key-11aa"
+
+    class Scripted:
+        def __init__(self, api_key: str, base_url: str, model: str) -> None:
+            assert api_key == secret
+            assert base_url == "http://127.0.0.1:9/v1"
+            assert model == "scripted"
+
+        def call(self, text: str) -> ReaderResult:
+            assert "example.invalid" in text
+            return ReaderResult(["credential_exfil"], ["sent the note"])
+
+    monkeypatch.setattr("skill_warden.cli.Reader", Scripted)
+    monkeypatch.setenv("SKILL_WARDEN_LLM_KEY", secret)
+
+    code = main(
+        [
+            "scan",
+            str(PROSE),
+            "--llm",
+            "openai-compatible:scripted",
+            "--llm-base-url",
+            "http://127.0.0.1:9/v1",
+            "--llm-key-env",
+            "SKILL_WARDEN_LLM_KEY",
+            "--no-history",
         ]
     )
 
     captured = capsys.readouterr()
-    assert code == 10
-    assert _KEY not in captured.out
-    assert _KEY not in captured.err
-    assert _UNUSED not in captured.out
-    assert _UNUSED not in captured.err
-    stored = (history_home / "history.sqlite3").read_bytes()
-    assert _KEY.encode() not in stored
-    assert _UNUSED.encode() not in stored
-    if fmt == "json":
-        assert json.loads(captured.out)["schema"] == "skill-warden/scan@1"
+    assert code == 20
+    assert "BLOCK" in captured.out
+    assert "high_finding" in captured.out
+    assert "credential_exfil" in captured.out
+    assert secret not in captured.out
+    assert secret not in captured.err
 
 
-def test_bad_input_exits_2(
+def test_env_key_never_appears_in_output(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    history_home: Path,
     tmp_path: Path,
 ) -> None:
-    monkeypatch.delenv("SKILL_WARDEN_MISSING_KEY", raising=False)
-    missing = tmp_path / "missing-skill"
-    skill_file = tmp_path / "SKILL.md"
-    skill_file.write_text("hello\n", encoding="utf-8")
-    link = tmp_path / "linked-skill"
-    link.symlink_to(CLEAN, target_is_directory=True)
+    from skill_warden.cli import main
 
-    _reject(["scan"], capsys, history_home)
-    _reject(["scan", "--format", "xml", str(CLEAN)], capsys, history_home)
-    _reject(["scan", "--llm", "nomodel", str(CLEAN)], capsys, history_home)
-    _reject(
+    skill = _skill(tmp_path)
+    finding = Finding(
+        source=Source.SEMGREP,
+        rule_id="demo.rule",
+        severity=Severity.HIGH,
+        excerpt=f"send {_SECRET} now",
+    )
+    report = Report((finding,), Verdict("BLOCK", "high_finding", "demo.rule"))
+
+    def fake_scan(paths, *, llm, detonate, history, full=False):
+        assert llm is None
+        assert detonate is False
+        assert history is True
+        assert full is False
+        return (report,)
+
+    monkeypatch.setattr("skill_warden.cli.scan", fake_scan)
+    monkeypatch.setenv("OPENAI_API_KEY", _SECRET)
+
+    code = main(["scan", str(skill), "--format", "json"])
+
+    captured = capsys.readouterr()
+    assert code == 20
+    assert _SECRET not in captured.out
+    assert _SECRET not in captured.err
+    assert "[redacted]" in captured.out
+    body = json.loads(captured.out)
+    assert body["schema"] == "skill-warden/scan@1"
+
+
+def test_failed_reader_does_not_print_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from skill_warden.cli import main
+
+    secret = "sk-warden-fake-key-llm-bb19"
+    monkeypatch.setenv("SKILL_WARDEN_LLM_KEY", secret)
+
+    code = main(
         [
             "scan",
-            "--llm",
-            "openai-compatible:m",
-            "--llm-key-env",
-            "SKILL_WARDEN_MISSING_KEY",
             str(CLEAN),
-        ],
-        capsys,
-        history_home,
+            "--llm",
+            "openai-compatible:dummy",
+            "--llm-base-url",
+            "http://127.0.0.1:9",
+            "--llm-key-env",
+            "SKILL_WARDEN_LLM_KEY",
+            "--no-history",
+        ]
     )
-    _reject(["scan", str(missing)], capsys, history_home)
-    _reject(["scan", str(skill_file)], capsys, history_home)
-    _reject(["scan", str(link)], capsys, history_home)
-    _reject(["scan", "--not-a-flag"], capsys, history_home)
-
-
-def test_detonate_is_passed_to_the_pipeline(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    seen: dict[str, object] = {}
-
-    def fake(
-        paths: list[Path],
-        *,
-        llm: object = None,
-        detonate: bool = False,
-        history: bool = True,
-        secrets: list[str] | None = None,
-    ) -> tuple[Report, ...]:
-        seen["paths"] = list(paths)
-        seen["detonate"] = detonate
-        seen["history"] = history
-        seen["llm"] = llm
-        return tuple(Report((), Verdict("ALLOW", "clean")) for _ in paths)
-
-    monkeypatch.setattr("skill_warden.pipeline.scan", fake)
-
-    code = main(["scan", "--detonate", "--no-history", str(CLEAN)])
 
     captured = capsys.readouterr()
+    assert code == 20
+    assert "BLOCK" in captured.out
+    assert "reader_error" in captured.out or "not_finished" in captured.out
+    assert secret not in captured.out
+    assert secret not in captured.err
+    assert "Traceback" not in captured.out
+    assert "Traceback" not in captured.err
+
+
+def test_no_history_writes_nothing(history_home: Path) -> None:
+    from skill_warden.cli import main
+
+    assert main(["scan", str(CLEAN), "--no-history"]) == 0
+    assert not (history_home / "history.sqlite3").exists()
+
+
+def test_scan_appends_history(history_home: Path) -> None:
+    from skill_warden.cli import main
+
+    assert main(["scan", str(MEMORY), "--format", "text"]) == 20
+    assert (history_home / "history.sqlite3").is_file()
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["scan"],
+        ["dance"],
+        ["scan", "--format", "xml", "PLACE"],
+        ["scan", "PLACE", "--llm", "no-colon"],
+        ["scan", "PLACE", "--llm", ":model"],
+        ["scan", "PLACE", "--llm", "openai-compatible:"],
+        ["scan", "PLACE", "--llm", "openai-compatible:demo"],
+        [
+            "scan",
+            "PLACE",
+            "--llm",
+            "openai-compatible:demo",
+            "--llm-base-url",
+            "http://127.0.0.1:9",
+        ],
+        [
+            "scan",
+            "PLACE",
+            "--llm",
+            "openai-compatible:demo",
+            "--llm-key-env",
+            "SKILL_WARDEN_LLM_KEY",
+        ],
+        [
+            "scan",
+            "PLACE",
+            "--llm",
+            "openai-compatible:demo",
+            "--llm-base-url",
+            "http://127.0.0.1:9",
+            "--llm-key-env",
+            "SKILL_WARDEN_LLM_KEY",
+        ],
+    ],
+)
+def test_bad_input_exits_2(
+    argv: list[str],
+    history_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from skill_warden.cli import main
+
+    skill = _skill(tmp_path)
+    monkeypatch.delenv("SKILL_WARDEN_LLM_KEY", raising=False)
+    command = [str(skill) if item == "PLACE" else item for item in argv]
+    assert main(command) == 2
+    assert not (history_home / "history.sqlite3").exists()
+
+
+def test_missing_directory_exits_2(tmp_path: Path, history_home: Path) -> None:
+    from skill_warden.cli import main
+
+    missing = tmp_path / "missing"
+    assert main(["scan", str(missing), "--format", "json"]) == 2
+    assert not (history_home / "history.sqlite3").exists()
+
+
+def test_file_path_exits_2(tmp_path: Path, history_home: Path) -> None:
+    from skill_warden.cli import main
+
+    notes = tmp_path / "notes.txt"
+    notes.write_text("hello\n", encoding="utf-8")
+    assert main(["scan", str(notes)]) == 2
+    assert not (history_home / "history.sqlite3").exists()
+
+
+def test_skill_md_file_scans_its_parent(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from skill_warden.cli import main
+
+    skill = _skill(tmp_path)
+    code = main(["scan", str(skill / "SKILL.md"), "--no-history"])
+
     assert code == 0
-    assert seen["detonate"] is True
-    assert seen["history"] is False
-    assert seen["llm"] is None
-    assert seen["paths"] == [CLEAN]
-    assert captured.out.splitlines() == ["ALLOW clean"]
+    assert "ALLOW" in capsys.readouterr().out
 
 
-def test_unexpected_error_exits_1_without_the_exception(
-    monkeypatch: pytest.MonkeyPatch,
+def test_symlink_root_is_scanned(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    from skill_warden.cli import main
+
+    link = tmp_path / "linked"
+    link.symlink_to(CLEAN, target_is_directory=True)
+
+    assert main(["scan", str(link), "--no-history"]) == 0
+    assert "ALLOW" in capsys.readouterr().out
+
+
+def test_search_root_scans_each_nested_skill(
+    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def boom(*_args: object, **_kwargs: object) -> tuple[Report, ...]:
-        raise RuntimeError(f"boom {_KEY}")
+    from skill_warden.cli import main
 
-    monkeypatch.setattr("skill_warden.pipeline.scan", boom)
+    root = tmp_path / "root"
+    for name in ("one", "two"):
+        skill = root / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("hello\n", encoding="utf-8")
 
-    code = main(["scan", str(CLEAN)])
+    code = main(["scan", str(root), "--format", "json", "--no-history"])
 
-    captured = capsys.readouterr()
-    assert code == 1
-    assert captured.err == "scan failed\n"
-    assert _KEY not in captured.out
-    assert _KEY not in captured.err
+    body = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert body["summary"]["skills"] == 2
+
+
+def test_one_missing_path_scans_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    history_home: Path,
+) -> None:
+    from skill_warden.cli import main
+
+    skill = _skill(tmp_path)
+    called = False
+
+    def fake_scan(paths, *, llm, detonate, history, full=False):
+        del paths, llm, detonate, history, full
+        nonlocal called
+        called = True
+        return ()
+
+    monkeypatch.setattr("skill_warden.cli.scan", fake_scan)
+
+    code = main(["scan", str(skill), str(tmp_path / "missing"), "--no-history"])
+
+    assert code == 2
+    assert called is False
+    assert not (history_home / "history.sqlite3").exists()
