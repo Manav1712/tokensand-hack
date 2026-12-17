@@ -405,12 +405,37 @@ def _hashed(
     )
 
 
+def test_an_error_canary_is_not_covered():
+    outcome = _hashed((("canary", "canary.tripped", "error"), ("semgrep", "semgrep.ok", "info")))
+    verdict = decide(outcome, _approval(frozenset({"canary.tripped"})))
+
+    assert verdict.decision == "BLOCK"
+    assert verdict.reason == "canary"
+    assert verdict.approval is None
+
+
 def test_missing_content_hash_is_not_covered():
     outcome = _hashed((("semgrep", "rule.high", "high"),), digest=None)
     verdict = decide(outcome, _approval(frozenset({"rule.high"})))
 
     assert verdict.reason == "high_finding"
     assert verdict.approval is None
+
+
+def test_approved_detail_lists_each_covered_rule_once():
+    outcome = _hashed(
+        (
+            ("semgrep", "rule.a", "low"),
+            ("semgrep", "rule.a", "info"),
+            ("semgrep", "rule.b", "info"),
+            ("semgrep", "semgrep.ok", "info"),
+        )
+    )
+    verdict = decide(outcome, _approval(frozenset({"rule.a", "rule.b"})))
+
+    assert verdict.decision == "ALLOW"
+    assert verdict.reason == "approved"
+    assert verdict.detail == "rule.a,rule.b"
 
 
 def test_matching_approval_allows_a_covered_high_finding():

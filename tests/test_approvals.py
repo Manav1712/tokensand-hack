@@ -68,6 +68,45 @@ def test_unknown_approval_key_names_the_line(tmp_path: Path) -> None:
     assert ": extra" in raised.value.message
 
 
+def _approval_row(**overrides: str) -> str:
+    fields = {
+        "id": '"ap-1"',
+        "content_sha256": '"abc"',
+        "hash_version": "2",
+        "accepted": '["rule"]',
+        "reason": '"because"',
+        "approved_at": '"2026-11-05"',
+        "run_id": '"00000000-0000-0000-0000-000000000001"',
+        "tool_version": '"0.2.0"',
+    }
+    fields.update(overrides)
+    lines = ["[[approval]]", *(f"{key} = {value}" for key, value in fields.items())]
+    return "\n".join(lines) + "\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "fragment"),
+    [
+        ("extra = 1\n", ": extra"),
+        ('approval = "no"\n', "approvals.toml:"),
+        ("approval = [1]\n", "approvals.toml:"),
+        ('[[approval]]\ncontent_sha256 = "abc"\n', ": accepted"),
+        (_approval_row(hash_version="1"), ": hash_version"),
+        (_approval_row(accepted="[1]"), ": accepted"),
+        (_approval_row(run_id='"not-a-uuid"'), ": run_id"),
+        (_approval_row(id='""'), ": id"),
+    ],
+)
+def test_bad_approval_rows_name_the_problem(tmp_path: Path, text: str, fragment: str) -> None:
+    path = tmp_path / "approvals.toml"
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ApprovalsError) as raised:
+        ApprovalStore(path).load()
+
+    assert fragment in raised.value.message
+
+
 def test_secret_in_an_excerpt_rolls_back(history_home: Path) -> None:
     finding = Finding(Source.SEMGREP, "rule", Severity.HIGH, "SKILL.md", 1, "token EXAMPLE_TOKEN")
     report = Report((finding,), Verdict("BLOCK", "high_finding", "rule"))

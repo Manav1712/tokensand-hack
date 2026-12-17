@@ -121,8 +121,6 @@ def build_reader(llm: str | None, base_url: str | None, key_env: str | None) -> 
     variable = key_env or chosen.api_key_env
     if chosen.requires_key and not variable:
         raise _Usage("--llm-key-env is required with --llm")
-    if key_env and not variable:
-        raise _Usage("--llm-key-env is required with --llm")
     api_key = ""
     if variable:
         api_key = os.environ.get(variable, "")
@@ -130,10 +128,10 @@ def build_reader(llm: str | None, base_url: str | None, key_env: str | None) -> 
             raise _Usage(f"{variable} is not set")
         if key_env and not api_key:
             raise _Usage(f"{variable} is not set")
-    if url is None:
-        raise _Usage("--llm-base-url is required with --llm")
     if provider == "anthropic":
         client: object = AnthropicClient(model=model, api_key=api_key)
+    elif url is None:
+        raise _Usage("--llm-base-url is required with --llm")
     else:
         client = OpenAICompatClient(
             base_url=url,

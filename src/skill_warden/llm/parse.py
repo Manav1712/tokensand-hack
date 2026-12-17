@@ -43,10 +43,11 @@ def parse_reader_output(text: str, canary: str) -> ReaderOutput:
 
 
 def _parse(text: str, canary: str) -> ReaderOutput:
-    if canary and canary in text:
-        raise ReaderError("canary")
-    body = _unwrap(text.strip())
+    stripped = text.strip()
+    body = _unwrap(stripped)
     if canary and canary in body:
+        raise ReaderError("canary")
+    if canary and canary in _discarded(stripped, body):
         raise ReaderError("canary")
     loaded = _loads(body)
     if not isinstance(loaded, dict) or set(loaded) != _KEYS:
@@ -62,6 +63,13 @@ def _parse(text: str, canary: str) -> ReaderOutput:
     if any(flag not in _FLAGS for flag in flags):
         raise ReaderError("invalid", "flag")
     return ReaderOutput(tuple(flags), tuple(evidence))
+
+
+def _discarded(stripped: str, body: str) -> str:
+    if body == stripped:
+        return ""
+    start = stripped.find(body)
+    return stripped[:start] + stripped[start + len(body) :]
 
 
 def _unwrap(text: str) -> str:

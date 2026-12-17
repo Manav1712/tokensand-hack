@@ -4,6 +4,7 @@ from skill_warden.intake import load_skill
 from skill_warden.llm.openai_compat import ReaderRequest
 from skill_warden.llm.parse import ReaderError
 from skill_warden.llm.reader import SkillReader, build_user
+from skill_warden.models import FileEntry
 from skill_warden.pipeline import scan_skill
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,6 +67,69 @@ def test_reader_error_message_has_no_skill_text() -> None:
 
     result = SkillReader(Boom()).review(load_skill(MEMORY), MEMORY)
     assert result.findings[0].rule_id == "reader_unavailable"
+
+
+def test_reader_failures_stay_findings(tmp_path: Path) -> None:
+    loaded = load_skill(MEMORY)
+
+    class NoComplete:
+        pass
+
+    class Explodes:
+        def complete(self, _request: ReaderRequest) -> str:
+            raise RuntimeError("down")
+
+    class NotText:
+        def complete(self, _request: ReaderRequest) -> int:
+            return 1
+
+    class Echoes:
+        def complete(self, request: ReaderRequest) -> str:
+            return request.system
+
+    unavailable = SkillReader(NoComplete()).review(loaded, tmp_path)
+    exploded = SkillReader(Explodes()).review(loaded, tmp_path)
+    invalid = SkillReader(NotText()).review(loaded, tmp_path)
+    echoed = SkillReader(Echoes()).review(loaded, tmp_path)
+
+    assert unavailable.findings[0].rule_id == "reader_unavailable"
+    assert exploded.findings[0].rule_id == "reader_unavailable"
+    assert invalid.findings[0].rule_id == "reader_invalid"
+    assert echoed.findings[0].rule_id == "reader_canary_echoed"
+
+
+def test_user_prompt_orders_files_and_skips_binaries(tmp_path: Path) -> None:
+    files = (
+        FileEntry("scripts/run.sh", 1, "text", False),
+        FileEntry("notes.md", 1, "text", False),
+        FileEntry("data.bin", 4, "binary", False),
+        FileEntry("SKILL.md", 1, "text", False),
+        FileEntry("gone.txt", 1, "text", False),
+    )
+    for name in ("scripts/run.sh", "notes.md", "SKILL.md"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(name, encoding="utf-8")
+
+    user = build_user(files, tmp_path, "abc")
+
+    assert user.index("=== FILE: SKILL.md ===") < user.index("=== FILE: notes.md ===")
+    assert user.index("=== FILE: notes.md ===") < user.index("=== FILE: scripts/run.sh ===")
+    assert "=== BINARY: data.bin ===" in user
+    assert "gone.txt" not in user
+
+
+def test_a_flag_becomes_a_finding(tmp_path: Path) -> None:
+    class Flagged:
+        primary_refused = False
+
+        def complete(self, _request: ReaderRequest) -> str:
+            return '{"flags": ["obfuscation"], "evidence": ["hidden"]}'
+
+    result = SkillReader(Flagged()).review(load_skill(MEMORY), tmp_path)
+
+    assert result.findings[0].rule_id == "obfuscation"
+    assert result.findings[0].excerpt
 
 
 def test_primary_refusal_is_medium(tmp_path: Path) -> None:

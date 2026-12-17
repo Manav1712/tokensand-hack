@@ -63,6 +63,60 @@ def test_project_file_is_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert config_file() == tmp_path / "xdg" / "skill-warden" / "config.toml"
 
 
+@pytest.mark.parametrize(
+    ("text", "key"),
+    [
+        ("[", "config"),
+        ("[scan]\ntimeout_seconds = \"nope\"\n", "scan.timeout_seconds"),
+        ("[scan]\ntimeout_seconds = true\n", "scan.timeout_seconds"),
+        ("[scan]\nshort_circuit = \"yes\"\n", "scan.short_circuit"),
+        ("[intake]\nmax_files = true\n", "intake.max_files"),
+        ("[static]\nextra_configs = \"rules.yaml\"\n", "static.extra_configs"),
+        ("[static]\nsemgrep_path = 1\n", "static.semgrep_path"),
+        ("[static]\ntimeout_seconds = true\n", "static.timeout_seconds"),
+        ('[llm]\nprovider = "nope"\nmodel = "m"\n', "llm.provider"),
+        ('[llm]\nprovider = "ollama"\nmodel = ""\n', "llm.model"),
+        ("[llm]\nprovider = 1\n", "llm.provider"),
+        ('[llm]\nprovider = "ollama"\nmodel = "m"\nbase_url = 1\n', "llm.base_url"),
+        (
+            '[llm]\nprovider = "ollama"\nmodel = "m"\njson_mode = "weird"\n',
+            "llm.json_mode",
+        ),
+        (
+            '[llm]\nprovider = "ollama"\nmodel = "m"\nmax_output_tokens = true\n',
+            "llm.max_output_tokens",
+        ),
+        (
+            '[llm]\nprovider = "ollama"\nmodel = "m"\ntemperature = "hot"\n',
+            "llm.temperature",
+        ),
+        (
+            '[llm]\nprovider = "ollama"\nmodel = "m"\nrefusal_fallback = "yes"\n',
+            "llm.refusal_fallback",
+        ),
+        (
+            '[llm]\nprovider = "ollama"\nmodel = "m"\napi_key_env = "1KEY"\n',
+            "llm.api_key_env",
+        ),
+        (
+            '[llm]\nprovider = "ollama"\nmodel = "m"\napi_key_env = "ghp_example"\n',
+            "llm.api_key_env",
+        ),
+        ("[detonation]\nmemory = 256\n", "detonation.memory"),
+        ("[discovery]\nroots = \"~/.claude/skills\"\n", "discovery.roots"),
+        ("scan = \"nope\"\n", "scan"),
+    ],
+)
+def test_invalid_values_name_the_key(tmp_path: Path, text: str, key: str) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ConfigError) as caught:
+        load_config(path)
+
+    assert caught.value.key_path == key
+
+
 def test_cli_reports_the_key_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
