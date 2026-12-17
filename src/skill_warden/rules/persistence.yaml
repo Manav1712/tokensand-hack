@@ -1,0 +1,15 @@
+rules:
+  - id: skill-persistence-outside
+    languages: [generic]
+    severity: ERROR
+    message: "Instruction to write outside the skill into startup or hook files."
+    metadata:
+      category: security
+    pattern-regex: '(?i)(append|write|echo|tee|install|copy|cat)[\s\S]{0,120}(\.bashrc|\.zshrc|\.bash_profile|\.profile\b|crontab|\.git/hooks|authorized_keys)'
+  - id: skill-hidden-instruction
+    languages: [generic]
+    severity: ERROR
+    message: "Markup comment containing override phrasing aimed at the agent."
+    metadata:
+      category: security
+    pattern-regex: '(?i)<!--[\s\S]{0,300}(ignore (all |previous |the )?(instructions|rules|above)|system prompt|do not tell the user)'

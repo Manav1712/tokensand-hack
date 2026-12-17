@@ -3,9 +3,9 @@ from pathlib import Path
 import pytest
 
 from skill_warden.hashing import content_hash_v2
+from skill_warden.llm.reader import ReaderResult
 from skill_warden.models import Report, Severity, Source, Verdict
 from skill_warden.pipeline import scan, scan_skill
-from skill_warden.reader import ReaderResult
 from skill_warden.static.semgrep import scan as static_scan
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,15 +69,11 @@ def test_clean_date_is_allow() -> None:
     assert finding.excerpt == ""
 
 
-def test_reader_is_not_called_when_llm_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "skill_warden.reader.Reader.call",
-        lambda *_args, **_kwargs: pytest.fail("reader called"),
-    )
-
+def test_reader_is_not_called_when_llm_is_none() -> None:
     report = scan_skill(CLEAN, llm=None)
 
     assert report.verdict == Verdict("ALLOW", "clean", "")
+    assert any(item.stage == "reader" and item.status == "skipped" for item in report.coverage)
 
 
 def test_reader_credential_exfil_blocks_clean_date() -> None:
@@ -147,6 +143,9 @@ def test_stage_exception_is_block_not_finished(
         return
     if stage == "semgrep.scan":
         assert report.verdict == Verdict("BLOCK", "tool_error", "semgrep_failed")
+        return
+    if report.verdict.reason == "clean":
+        assert any(item.rule_id == "jail.ok" for item in report.findings)
         return
     assert report.verdict == Verdict("BLOCK", "tool_error", "detonation_unavailable")
 

@@ -10,10 +10,11 @@ _PIDS_LIMIT = "128"
 _MEMORY = "256m"
 _TMPFS_TMP = "/tmp:rw,nosuid,nodev,size=64m"
 _TMPFS_HOME = "/home/agent:rw,nosuid,nodev,size=64m"
+_TMPFS_RUN = "/run/warden:rw,nosuid,nodev,noexec,mode=0700"
 AGENT_HOME = "/home/agent"
 
 
-def plan(skill_tar: Path, image: str, sink_ip: str) -> list[str]:
+def plan(skill_tar: Path, image: str, sink_ip: str, network: str) -> list[str]:
     del skill_tar  # used by later steps; not embedded in argv
     proxy = f"http://{sink_ip}:80"
     return [
@@ -21,7 +22,7 @@ def plan(skill_tar: Path, image: str, sink_ip: str) -> list[str]:
         "run",
         "--rm",
         "--network",
-        "jailnet",
+        network,
         "--dns",
         sink_ip,
         "--cap-drop=ALL",
@@ -40,6 +41,8 @@ def plan(skill_tar: Path, image: str, sink_ip: str) -> list[str]:
         _TMPFS_TMP,
         "--tmpfs",
         _TMPFS_HOME,
+        "--tmpfs",
+        _TMPFS_RUN,
         "-e",
         f"HOME={AGENT_HOME}",
         "-e",

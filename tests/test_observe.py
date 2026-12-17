@@ -231,7 +231,7 @@ def test_dockerenv_read_maps_to_sandbox_probe():
         rows[0],
         source="jail",
         rule_id="sandbox_probe",
-        severity="high",
+        severity="medium",
         file="/.dockerenv",
         excerpt="",
     )

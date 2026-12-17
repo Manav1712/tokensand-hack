@@ -2,17 +2,14 @@ import importlib.util
 import json
 import os
 import sys
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CI_PATH = ROOT / "scripts" / "ci.py"
-CORE = [
-    "src/skill_warden/redact.py",
-    "src/skill_warden/hashing.py",
-    "src/skill_warden/policy.py",
-    "src/skill_warden/static/semgrep.py",
-]
+_PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+CORE = list(_PROJECT["tool"]["skill_warden"]["core"]["files"])
 
 
 def _load_ci():

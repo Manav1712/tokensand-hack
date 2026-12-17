@@ -51,7 +51,7 @@ def _argv(command: str) -> list[str]:
     if command == "test":
         return [python, "-m", "pytest", "-q"]
     if command == "docker":
-        return [python, "-m", "pytest", "-m", "docker", "-q"]
+        return [python, "-m", "pytest", "-o", "addopts=", "-m", "docker", "-q"]
     if command == "coverage":
         return [
             python,
@@ -454,21 +454,32 @@ def main(
     if not args:
         print(
             "usage: python scripts/ci.py "
-            "{lint,types,imports,test,coverage,mutate,docker,pr}",
+            "{lint,types,imports,test,coverage,mutate,docker,pr,nightly}",
             file=sys.stderr,
         )
         return 2
 
     command = args[0]
     rest = args[1:]
-    known = {*_STEPS, "types", "imports", "coverage", "mutate", "pr"}
+    known = {*_STEPS, "types", "imports", "coverage", "mutate", "pr", "nightly"}
     if command not in known:
         print(
             "usage: python scripts/ci.py "
-            "{lint,types,imports,test,coverage,mutate,docker,pr}",
+            "{lint,types,imports,test,coverage,mutate,docker,pr,nightly}",
             file=sys.stderr,
         )
         return 2
+
+    if command == "nightly":
+        if rest:
+            print("usage: python scripts/ci.py nightly", file=sys.stderr)
+            return 2
+        if not os.environ.get("OPENAI_API_KEY") and not os.environ.get("ANTHROPIC_API_KEY"):
+            print("nightly: live model keys are absent")
+            return 0
+        return runner(
+            [sys.executable, "-m", "pytest", "-o", "addopts=", "-m", "live_llm", "-q"]
+        )
 
     if command == "pr":
         if rest:

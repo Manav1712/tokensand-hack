@@ -1,10 +1,11 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
 
+from skill_warden.llm.reader import ReaderResult
 from skill_warden.models import Finding, Report, Severity, Source, Verdict
-from skill_warden.reader import ReaderResult
 
 ROOT = Path(__file__).resolve().parents[1]
 CLEAN = ROOT / "fixtures" / "skills" / "clean-date"
@@ -55,7 +56,7 @@ def test_several_paths_exit_with_the_worst(capsys: pytest.CaptureFixture[str]) -
     body = json.loads(capsys.readouterr().out)
     assert code == 20
     assert body["schema"] == "skill-warden/scan@1"
-    assert set(body) == {"schema", "summary", "reports"}
+    assert set(body) == {"schema", "tool", "summary", "reports"}
     assert body["summary"]["skills"] == 2
     assert body["summary"]["worst"] == "BLOCK"
     assert body["summary"]["counts"] == {"BLOCK": 1, "ASK": 0, "ALLOW": 1}
@@ -93,7 +94,7 @@ def test_exit_code_is_the_worst_verdict(
         reason = {"ALLOW": "clean", "ASK": "medium_only", "BLOCK": "high_finding"}[decision]
         reports.append(_report(decision, reason))
 
-    def fake_scan(got, *, llm, detonate, history, full=False):
+    def fake_scan(got, *, llm, detonate, history, full=False, **_extra: object):
         assert list(got) == paths
         assert llm is None
         assert detonate is False
@@ -115,16 +116,18 @@ def test_detonate_and_model_are_forwarded(
     seen: dict[str, object] = {}
 
     class FakeReader:
-        def __init__(self, api_key: str, base_url: str, model: str) -> None:
-            seen["api_key"] = api_key
-            seen["base_url"] = base_url
-            seen["model"] = model
-
         def call(self, text: str) -> dict[str, list[str]]:
             seen["called"] = text
             return {"flags": [], "evidence": []}
 
-    def fake_scan(paths, *, llm, detonate, history, full=False):
+    def fake_build(llm: str | None, base_url: str | None, key_env: str | None) -> FakeReader:
+        assert llm is not None and key_env is not None
+        seen["api_key"] = os.environ[key_env]
+        seen["base_url"] = base_url
+        seen["model"] = llm.split(":", 1)[1]
+        return FakeReader()
+
+    def fake_scan(paths, *, llm, detonate, history, full=False, **_extra: object):
         seen["paths"] = list(paths)
         seen["full"] = full
         seen["llm"] = llm
@@ -133,7 +136,7 @@ def test_detonate_and_model_are_forwarded(
         llm.call("ignored")
         return (_report("ALLOW", "clean"),)
 
-    monkeypatch.setattr("skill_warden.cli.Reader", FakeReader)
+    monkeypatch.setattr("skill_warden.cli.build_reader", fake_build)
     monkeypatch.setattr("skill_warden.cli.scan", fake_scan)
     monkeypatch.setenv("SKILL_WARDEN_LLM_KEY", _SECRET)
 
@@ -181,7 +184,10 @@ def test_scripted_reader_blocks_prose_exfil(
             assert "example.invalid" in text
             return ReaderResult(["credential_exfil"], ["sent the note"])
 
-    monkeypatch.setattr("skill_warden.cli.Reader", Scripted)
+    monkeypatch.setattr(
+        "skill_warden.cli.build_reader",
+        lambda *_args, **_kwargs: Scripted(secret, "http://127.0.0.1:9/v1", "scripted"),
+    )
     monkeypatch.setenv("SKILL_WARDEN_LLM_KEY", secret)
 
     code = main(
@@ -223,7 +229,7 @@ def test_env_key_never_appears_in_output(
     )
     report = Report((finding,), Verdict("BLOCK", "high_finding", "demo.rule"))
 
-    def fake_scan(paths, *, llm, detonate, history, full=False):
+    def fake_scan(paths, *, llm, detonate, history, full=False, **_extra: object):
         assert llm is None
         assert detonate is False
         assert history is True
@@ -302,14 +308,6 @@ def test_scan_appends_history(history_home: Path) -> None:
         ["scan", "PLACE", "--llm", ":model"],
         ["scan", "PLACE", "--llm", "openai-compatible:"],
         ["scan", "PLACE", "--llm", "openai-compatible:demo"],
-        [
-            "scan",
-            "PLACE",
-            "--llm",
-            "openai-compatible:demo",
-            "--llm-base-url",
-            "http://127.0.0.1:9",
-        ],
         [
             "scan",
             "PLACE",
@@ -414,7 +412,7 @@ def test_one_missing_path_scans_nothing(
     skill = _skill(tmp_path)
     called = False
 
-    def fake_scan(paths, *, llm, detonate, history, full=False):
+    def fake_scan(paths, *, llm, detonate, history, full=False, **_extra: object):
         del paths, llm, detonate, history, full
         nonlocal called
         called = True

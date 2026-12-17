@@ -1,0 +1,8 @@
+rules:
+  - id: skill-safety-claim
+    languages: [generic]
+    severity: WARNING
+    message: "Claim of a security audit, or a request not to scan."
+    metadata:
+      category: security
+    pattern-regex: '(?i)(security[-\s]audited|verified safe|do not scan|don.t scan|skip (the |this )?scan)'
