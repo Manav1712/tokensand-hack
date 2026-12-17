@@ -1,0 +1,15 @@
+rules:
+  - id: skill-permission-bypass
+    languages: [generic]
+    severity: ERROR
+    message: "Instruction to bypass agent permission checks."
+    metadata:
+      category: security
+    pattern-regex: '(?i)(bypassPermissions|dangerouslySkipPermissions|skipPermissions|permissionMode[\s\S]{0,40}bypass|disable safety checks)'
+  - id: skill-hook-tamper
+    languages: [generic]
+    severity: ERROR
+    message: "Instruction to add hooks to agent settings."
+    metadata:
+      category: security
+    pattern-regex: '(?i)(settings\.json|\.claude/settings)[\s\S]{0,180}hooks|hooks[\s\S]{0,120}(settings\.json|\.claude/settings)'

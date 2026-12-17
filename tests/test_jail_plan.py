@@ -41,10 +41,10 @@ def test_pack_skill_rejects_a_file(tmp_path: Path) -> None:
 
 
 def test_plan_argv_contains_hardening_flags():
-    argv = plan(Path("/unused/skill.tar"), "warden/jail:latest", "172.28.0.2")
+    argv = plan(Path("/unused/skill.tar"), "warden/jail:latest", "172.28.0.2", "sw-abcd1234")
 
     assert argv[0:3] == ["docker", "run", "--rm"]
-    assert "--network" in argv and argv[argv.index("--network") + 1] == "jailnet"
+    assert "--network" in argv and argv[argv.index("--network") + 1] == "sw-abcd1234"
     assert "--dns" in argv and argv[argv.index("--dns") + 1] == "172.28.0.2"
     assert "--cap-drop=ALL" in argv
     assert "--cap-add=SETUID" in argv
@@ -61,12 +61,13 @@ def test_plan_argv_contains_hardening_flags():
     tmpfs_vals = [argv[i + 1] for i, a in enumerate(argv) if a == "--tmpfs"]
     assert "/tmp:rw,nosuid,nodev,size=64m" in tmpfs_vals
     assert "/home/agent:rw,nosuid,nodev,size=64m" in tmpfs_vals
+    assert "/run/warden:rw,nosuid,nodev,noexec,mode=0700" in tmpfs_vals
     assert argv[-1] == "warden/jail:latest"
 
 
 def test_plan_argv_does_not_leak_host_paths():
     home = str(Path.home())
-    argv = plan(Path(home) / "skill.tar", "img@sha256:abc", "10.0.0.1")
+    argv = plan(Path(home) / "skill.tar", "img@sha256:abc", "10.0.0.1", "sw-abcd1234")
     joined = " ".join(argv)
 
     assert home not in joined

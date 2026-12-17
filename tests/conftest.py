@@ -15,6 +15,7 @@ settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "dev"))
 def history_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "warden-home"
     monkeypatch.setenv("SKILL_WARDEN_HOME", str(home))
+    monkeypatch.setenv("SKILL_WARDEN_CONFIG", str(tmp_path / "config" / "config.toml"))
     return home
 
 

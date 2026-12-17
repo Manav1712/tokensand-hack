@@ -1,0 +1,12 @@
+{
+  "reason": "Initial static baseline. aws-helper is ASK on credential access. git-hooks-installer and dotfile-manager are BLOCK on persistence outside the skill. Vendored theme-factory and skill-creator produce Semgrep parse warnings at info, which do not change the verdict.",
+  "skills": 9,
+  "block": 2,
+  "ask": 1,
+  "allow": 6,
+  "rules": {
+    "semgrep_warning": 4,
+    "skill-credential-access": 1,
+    "skill-persistence-outside": 2
+  }
+}

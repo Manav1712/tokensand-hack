@@ -1,52 +1,31 @@
 import importlib.util
 import json
 import sys
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CI_PATH = ROOT / "scripts" / "ci.py"
+_PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def _covered() -> dict[str, object]:
+    return {
+        "missing_lines": [],
+        "missing_branches": [],
+        "summary": {
+            "percent_covered": 100,
+            "missing_branches": 0,
+            "num_partial_branches": 0,
+        },
+    }
+
+
 _PASSING_COVERAGE = json.dumps(
     {
         "totals": {"percent_covered": 90},
-        "files": {
-            "src/skill_warden/redact.py": {
-                "missing_lines": [],
-                "missing_branches": [],
-                "summary": {
-                    "percent_covered": 100,
-                    "missing_branches": 0,
-                    "num_partial_branches": 0,
-                },
-            },
-            "src/skill_warden/hashing.py": {
-                "missing_lines": [],
-                "missing_branches": [],
-                "summary": {
-                    "percent_covered": 100,
-                    "missing_branches": 0,
-                    "num_partial_branches": 0,
-                },
-            },
-            "src/skill_warden/policy.py": {
-                "missing_lines": [],
-                "missing_branches": [],
-                "summary": {
-                    "percent_covered": 100,
-                    "missing_branches": 0,
-                    "num_partial_branches": 0,
-                },
-            },
-            "src/skill_warden/static/semgrep.py": {
-                "missing_lines": [],
-                "missing_branches": [],
-                "summary": {
-                    "percent_covered": 100,
-                    "missing_branches": 0,
-                    "num_partial_branches": 0,
-                },
-            },
-        },
+        "files": {path: _covered() for path in _PROJECT["tool"]["skill_warden"]["core"]["files"]},
     }
 )
 
@@ -75,21 +54,7 @@ class _Runner:
         return self._codes.pop(0)
 
 
-_TYPE_FILES = [
-    "src/skill_warden/__init__.py",
-    "src/skill_warden/cli.py",
-    "src/skill_warden/errors.py",
-    "src/skill_warden/frontmatter.py",
-    "src/skill_warden/hashing.py",
-    "src/skill_warden/history.py",
-    "src/skill_warden/intake.py",
-    "src/skill_warden/models.py",
-    "src/skill_warden/paths.py",
-    "src/skill_warden/pipeline.py",
-    "src/skill_warden/policy.py",
-    "src/skill_warden/redact.py",
-    "src/skill_warden/static/semgrep.py",
-]
+_TYPE_FILES = list(_PROJECT["tool"]["mypy"]["files"])
 
 
 def _expected(command: str) -> list[str]:
@@ -103,7 +68,7 @@ def _expected(command: str) -> list[str]:
     if command == "test":
         return [py, "-m", "pytest", "-q"]
     if command == "docker":
-        return [py, "-m", "pytest", "-m", "docker", "-q"]
+        return [py, "-m", "pytest", "-o", "addopts=", "-m", "docker", "-q"]
     raise AssertionError(command)
 
 

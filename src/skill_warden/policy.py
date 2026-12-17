@@ -15,8 +15,8 @@ def block_not_finished() -> Verdict:
 def decide(outcome: RunOutcome, approval: Approval | None = None) -> Verdict:
     """Pick BLOCK, ASK, or ALLOW. First match wins. No I/O and no clock.
 
-    ``approval`` is unused until covered findings arrive in M5-01. Until then
-    every finding is uncovered.
+    An approval covers a finding only when the hash and hash version match and
+    the finding's rule is accepted. Error findings are never covered.
     """
     if outcome.status == "timeout":
         return Verdict("BLOCK", "timeout")
@@ -25,19 +25,19 @@ def decide(outcome: RunOutcome, approval: Approval | None = None) -> Verdict:
     if not outcome.findings:
         return Verdict("BLOCK", "no_findings")
 
-    canary = _first(outcome.findings, source=Source.CANARY)
+    canary = _first(outcome, approval, source=Source.CANARY)
     if canary is not None:
         return Verdict("BLOCK", "canary", canary.rule_id)
 
-    reader_error = _first(outcome.findings, source=Source.READER, severity=Severity.ERROR)
+    reader_error = _first(outcome, None, source=Source.READER, severity=Severity.ERROR)
     if reader_error is not None:
         return Verdict("BLOCK", "reader_error", reader_error.rule_id)
 
-    other_error = _first(outcome.findings, severity=Severity.ERROR)
+    other_error = _first(outcome, None, severity=Severity.ERROR)
     if other_error is not None:
         return Verdict("BLOCK", "tool_error", other_error.rule_id)
 
-    high = _first(outcome.findings, severities=_HIGH)
+    high = _first(outcome, approval, severities=_HIGH)
     if high is not None:
         return Verdict("BLOCK", "high_finding", high.rule_id)
 
@@ -54,25 +54,44 @@ def decide(outcome: RunOutcome, approval: Approval | None = None) -> Verdict:
     ):
         return Verdict("BLOCK", "detonation_missing")
 
-    medium = _first(outcome.findings, severity=Severity.MEDIUM)
+    medium = _first(outcome, approval, severity=Severity.MEDIUM)
     if medium is not None:
         return Verdict("ASK", "medium_only", medium.rule_id)
+    covered = [item for item in outcome.findings if _covered(item, outcome, approval)]
+    if covered:
+        detail = ",".join(dict.fromkeys(item.rule_id for item in covered))
+        return Verdict("ALLOW", "approved", detail, approval)
     return Verdict("ALLOW", "clean")
 
 
+def _covered(finding: Finding, outcome: RunOutcome, approval: Approval | None) -> bool:
+    if approval is None:
+        return False
+    if approval.hash_version != 2 or outcome.hash_version != 2:
+        return False
+    if outcome.content_sha256 is None or approval.content_sha256 != outcome.content_sha256:
+        return False
+    if finding.severity is Severity.ERROR:
+        return False
+    return finding.rule_id in approval.accepted
+
+
 def _first(
-    findings: Sequence[Finding],
+    outcome: RunOutcome,
+    approval: Approval | None,
     *,
     source: Source | None = None,
     severity: Severity | None = None,
     severities: frozenset[Severity] | None = None,
 ) -> Finding | None:
-    for finding in findings:
+    for finding in outcome.findings:
         if source is not None and finding.source != source:
             continue
         if severity is not None and finding.severity != severity:
             continue
         if severities is not None and finding.severity not in severities:
+            continue
+        if _covered(finding, outcome, approval):
             continue
         return finding
     return None

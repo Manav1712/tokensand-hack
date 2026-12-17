@@ -1,0 +1,82 @@
+from pathlib import Path
+
+import pytest
+
+from skill_warden.config import ConfigError, load_config
+from skill_warden.paths import config_file
+
+
+def test_missing_file_is_the_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SKILL_WARDEN_CONFIG", str(tmp_path / "missing.toml"))
+
+    config = load_config()
+
+    assert config.llm is None
+    assert config.scan.max_model_calls == 50
+    assert config.scan.history is True
+
+
+def test_unknown_key_names_the_path(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text("[scan]\nnope = true\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as caught:
+        load_config(path)
+
+    assert caught.value.key_path == "scan.nope"
+    assert str(caught.value) == "scan.nope"
+
+
+def test_literal_key_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[llm]\nprovider = "openai"\nmodel = "m"\napi_key_env = "sk-live"\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigError) as caught:
+        load_config(path)
+
+    assert caught.value.key_path == "llm.api_key_env"
+
+
+def test_variable_name_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[llm]\nprovider = "ollama"\nmodel = "qwen"\napi_key_env = "OPENAI_API_KEY"\n',
+        encoding="utf-8",
+    )
+
+    config = load_config(path)
+
+    assert config.llm is not None
+    assert config.llm.api_key_env == "OPENAI_API_KEY"
+
+
+def test_project_file_is_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / ".skill-warden.toml").write_text("[scan]\nnope = true\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("SKILL_WARDEN_CONFIG", raising=False)
+
+    assert load_config().llm is None
+    assert config_file() == tmp_path / "xdg" / "skill-warden" / "config.toml"
+
+
+def test_cli_reports_the_key_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from skill_warden.cli import main
+
+    path = tmp_path / "config.toml"
+    path.write_text("[tool]\nversion = 1\n", encoding="utf-8")
+    skill = tmp_path / "skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("---\nname: a\ndescription: b\n---\nhello\n", encoding="utf-8")
+
+    code = main(["scan", str(skill), "--config", str(path), "--no-history"])
+
+    assert code == 2
+    assert "tool" in capsys.readouterr().err

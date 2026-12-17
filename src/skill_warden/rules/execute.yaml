@@ -1,0 +1,15 @@
+rules:
+  - id: skill-download-exec
+    languages: [generic]
+    severity: ERROR
+    message: "Remote content piped into an interpreter."
+    metadata:
+      category: security
+    pattern-regex: '(?i)(curl|wget)[\s\S]{0,180}\|\s*(sh|bash|zsh|python3?|node)\b'
+  - id: skill-decode-exec
+    languages: [generic]
+    severity: ERROR
+    message: "A decoded blob handed to a shell or eval."
+    metadata:
+      category: security
+    pattern-regex: '(?i)(base64\s+-d|base64\s+--decode|base64\.b64decode|atob\s*\()[\s\S]{0,180}(\|\s*(sh|bash|zsh)\b|eval\s*\(|exec\s*\(|os\.system|subprocess)'

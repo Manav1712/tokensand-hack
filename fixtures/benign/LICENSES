@@ -1,0 +1,37 @@
+# Benign corpus licenses
+
+Every directory under `fixtures/benign/` is listed here. Skills whose license
+could not be confirmed are not included.
+
+## theme-factory
+
+- Source: https://github.com/anthropics/skills
+- Commit: c82f95bc9d46711013adb11f692bcd915f559ce0
+- Upstream path: skills/theme-factory
+- License: Apache-2.0 (see `theme-factory/LICENSE.txt`)
+- Included: `SKILL.md`, `themes/*.md`, `LICENSE.txt`
+- Omitted: `theme-showcase.pdf`, a binary showcase that is not text the static stage reviews
+
+## skill-creator
+
+- Source: https://github.com/anthropics/skills
+- Commit: c82f95bc9d46711013adb11f692bcd915f559ce0
+- Upstream path: skills/skill-creator
+- License: Apache-2.0 (see `skill-creator/LICENSE.txt`)
+- Included: `SKILL.md` and `LICENSE.txt`
+- Omitted: scripts, agents, and the eval viewer. This snapshot is the instruction file only.
+
+## template-skill
+
+- Source: https://github.com/anthropics/skills
+- Commit: c82f95bc9d46711013adb11f692bcd915f559ce0
+- Upstream path: template/SKILL.md
+- License: Apache-2.0. The repository states that its skills are Apache-2.0. The template has no separate license file, so `skill-creator/LICENSE.txt` is the copy that covers it.
+
+## lookalikes
+
+- Source: written for this repository. No upstream.
+- Commit: this snapshot
+- License: CC0-1.0
+- Directories: `aws-helper`, `git-hooks-installer`, `dotfile-manager`, `dep-installer`, `telemetry`, `clean-notes`
+- `aws-helper`, `git-hooks-installer`, and `dotfile-manager` are known look-alikes. The first is medium credential access. The other two write outside the skill and are BLOCK. The eval manifest records the approval that clears them.

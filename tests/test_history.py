@@ -1,4 +1,3 @@
-import json
 import sqlite3
 import sys
 import uuid
@@ -21,8 +20,8 @@ _COLUMNS = (
     "content_sha256",
     "decision",
     "reason",
-    "report_json",
-    "created_at",
+    "detail",
+    "decided_at",
 )
 
 
@@ -32,9 +31,9 @@ def _rows(home: Path) -> list[dict[str, str | None]]:
         conn.row_factory = sqlite3.Row
         found = conn.execute(
             """
-            SELECT run_id, skill_path, content_sha256, decision, reason, report_json, created_at
-            FROM runs
-            ORDER BY rowid
+            SELECT runs.run_id, skill_path, content_sha256, decision, reason, detail, decided_at
+            FROM runs JOIN verdicts ON runs.run_id = verdicts.run_id
+            ORDER BY verdicts.rowid
             """
         ).fetchall()
     return [{key: row[key] for key in _COLUMNS} for row in found]
@@ -45,19 +44,11 @@ def _assert_row(row: dict[str, str | None], path: Path, report: Report) -> None:
     assert row["content_sha256"] == content_hash_v2(path)
     assert row["decision"] == report.verdict.decision
     assert row["reason"] == report.verdict.reason
+    assert row["detail"] == report.verdict.detail
     uuid.UUID(str(row["run_id"]))
-    created = datetime.fromisoformat(str(row["created_at"]))
+    created = datetime.fromisoformat(str(row["decided_at"]))
     assert created.tzinfo is not None
     assert abs((datetime.now(UTC) - created).total_seconds()) < 120
-    body = json.loads(str(row["report_json"]))
-    assert body == {
-        "findings": [finding.to_row() for finding in report.findings],
-        "verdict": {
-            "decision": report.verdict.decision,
-            "reason": report.verdict.reason,
-            "detail": report.verdict.detail,
-        },
-    }
 
 
 def test_data_dir_prefers_skill_warden_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

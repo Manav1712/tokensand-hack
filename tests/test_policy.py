@@ -385,32 +385,155 @@ def test_block_not_finished():
     assert block_not_finished() == Verdict("BLOCK", "not_finished")
 
 
-def test_approval_is_ignored_until_covered_findings():
-    outcome = RunOutcome(
+def _approval(accepted: frozenset[str], digest: str = "abc", version: int = 2) -> Approval:
+    return Approval("ap-1", digest, version, accepted, "its job", "2026-11-05", uuid4())
+
+
+def _hashed(
+    findings: Sequence[tuple[str, str, str]],
+    stages: Collection[str] = _STATIC,
+    digest: str | None = "abc",
+    version: int = 2,
+) -> RunOutcome:
+    return RunOutcome(
         uuid4(),
         "completed",
-        _STATIC,
-        (_finding("semgrep", "rule.high", "high"),),
-        "abc",
-        2,
+        frozenset(stages),  # type: ignore[arg-type]
+        tuple(_finding(*item) for item in findings),
+        digest,
+        version,
     )
-    approval = Approval(
-        "ap-1",
-        "abc",
-        2,
-        frozenset({"rule.high"}),
-        "its job",
-        "2026-11-05",
-        uuid4(),
-    )
+
+
+def test_missing_content_hash_is_not_covered():
+    outcome = _hashed((("semgrep", "rule.high", "high"),), digest=None)
+    verdict = decide(outcome, _approval(frozenset({"rule.high"})))
+
+    assert verdict.reason == "high_finding"
+    assert verdict.approval is None
+
+
+def test_matching_approval_allows_a_covered_high_finding():
+    outcome = _hashed((("semgrep", "rule.high", "high"), ("semgrep", "semgrep.ok", "info")))
+    approval = _approval(frozenset({"rule.high"}))
 
     verdict = decide(outcome, approval)
 
-    assert verdict == decide(outcome)
-    assert verdict.decision == "BLOCK"
-    assert verdict.reason == "high_finding"
+    assert verdict.decision == "ALLOW"
+    assert verdict.reason == "approved"
     assert verdict.detail == "rule.high"
-    assert verdict.approval is None
+    assert verdict.approval == approval
+
+
+@pytest.mark.parametrize(
+    ("findings", "accepted", "digest", "version", "outcome_version", "decision", "reason", "detail"),
+    [
+        (
+            (("semgrep", "rule.high", "high"),),
+            frozenset({"rule.high"}),
+            "other",
+            2,
+            2,
+            "BLOCK",
+            "high_finding",
+            "rule.high",
+        ),
+        (
+            (("semgrep", "rule.high", "high"),),
+            frozenset({"rule.high"}),
+            "abc",
+            1,
+            2,
+            "BLOCK",
+            "high_finding",
+            "rule.high",
+        ),
+        (
+            (("semgrep", "rule.high", "high"),),
+            frozenset({"rule.high"}),
+            "abc",
+            2,
+            1,
+            "BLOCK",
+            "high_finding",
+            "rule.high",
+        ),
+        (
+            (("semgrep", "rule.x", "high"), ("reader", "rule.y", "high")),
+            frozenset({"rule.x"}),
+            "abc",
+            2,
+            2,
+            "BLOCK",
+            "high_finding",
+            "rule.y",
+        ),
+        (
+            (("semgrep", "rule.medium", "medium"), ("semgrep", "semgrep.ok", "info")),
+            frozenset({"rule.medium"}),
+            "abc",
+            2,
+            2,
+            "ALLOW",
+            "approved",
+            "rule.medium",
+        ),
+        (
+            (("canary", "honeytoken", "critical"), ("semgrep", "semgrep.ok", "info")),
+            frozenset({"honeytoken"}),
+            "abc",
+            2,
+            2,
+            "ALLOW",
+            "approved",
+            "honeytoken",
+        ),
+        (
+            (("canary", "honeytoken", "critical"),),
+            frozenset({"other"}),
+            "abc",
+            2,
+            2,
+            "BLOCK",
+            "canary",
+            "honeytoken",
+        ),
+        (
+            (("jail", "isolation_failed", "error"), ("semgrep", "semgrep.ok", "info")),
+            frozenset({"isolation_failed"}),
+            "abc",
+            2,
+            2,
+            "BLOCK",
+            "tool_error",
+            "isolation_failed",
+        ),
+        (
+            (("semgrep", "semgrep.ok", "info"),),
+            frozenset({"everything"}),
+            "abc",
+            2,
+            2,
+            "BLOCK",
+            "reader_missing",
+            "",
+        ),
+    ],
+)
+def test_approval_covers_only_matching_non_error_rules(
+    findings, accepted, digest, version, outcome_version, decision, reason, detail
+):
+    stages = _STATIC if reason != "reader_missing" else frozenset({"static", "reader"})
+    outcome = _hashed(findings, stages, "abc", outcome_version)
+    verdict = decide(outcome, _approval(accepted, digest, version))
+
+    assert verdict.decision == decision
+    assert verdict.reason == reason
+    assert verdict.detail == detail
+    if decision == "ALLOW" and reason == "approved":
+        assert verdict.approval is not None
+    else:
+        assert verdict.approval is None
 
 
 _finding_rows = st.lists(
@@ -425,11 +548,39 @@ _blocking = st.one_of(
 )
 
 
+_RANK = {"BLOCK": 2, "ASK": 1, "ALLOW": 0}
+
+
 @given(_finding_rows, _stages, st.sampled_from(("completed", "timeout", "error")))
 def test_decide_is_deterministic(findings, stages, status):
     outcome = _outcome(findings, stages, status)
 
     assert decide(outcome) == decide(outcome)
+
+
+@given(
+    _finding_rows,
+    _stages,
+    st.sampled_from(("completed", "timeout", "error")),
+    st.lists(_RULES, max_size=3),
+)
+def test_approval_only_relaxes_covered_findings(findings, stages, status, accepted):
+    outcome = RunOutcome(
+        uuid4(),
+        status,  # type: ignore[arg-type]
+        frozenset(stages),  # type: ignore[arg-type]
+        tuple(_finding(*item) for item in findings),
+        "abc",
+        2,
+    )
+    approval = _approval(frozenset(accepted))
+
+    plain = decide(outcome)
+    covered = decide(outcome, approval)
+    mismatched = decide(outcome, _approval(frozenset(accepted), "different"))
+
+    assert _RANK[covered.decision] <= _RANK[plain.decision]
+    assert mismatched == plain
 
 
 @given(_finding_rows, _blocking, _finding_rows, _finding_rows, _stages)

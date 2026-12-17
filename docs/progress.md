@@ -6,6 +6,9 @@ Read this first when you come back. The plan is `docs/milestones.md`, the design
 
 Newest first. Two lines per session: where you stopped, and what's next.
 
+- **2026-12-17:**
+  - **Stopped:** M3 static packs, the benign ratchet, and the metamorphic harness are in. M4 has the strict config, the tool-free reader, `init`, `doctor`, and the nightly job. M5 has covered-finding policy, `approvals.toml`, and the chained history tables (the M1 table is dropped; see `docs/decisions/0001-drop-m1-history.md`). M6 has a per-run sink network, a digest-pinned Debian jail, the runc floor, and `--detonate` running `true` in that jail when the host runtime passes. M7 theft channels and M8 release docs are not done. `v0.2.0` is not tagged.
+  - **Next:** Finish detonation phases, canary channels, the eval matrix, then README, license, and the release workflow. Do not tag until the operator asks.
 - **2026-11-10:**
   - **Stopped:** M2-14. ClickHouse, the hackathon modules, v1 `content_hash`, and `jail.detonate` are gone. `--detonate` is BLOCK `tool_error` `detonation_unavailable` until M6-04. The acceptance grep over `src`, `tests`, and `pyproject.toml` is clean. `PATH=.venv/bin:$PATH .venv/bin/python -m pytest -q` exits 0 (382 passed).
   - **Next:** M3-01 Benign corpus. M1 acceptance is still open for `pipx install`. There is no end-to-end detonation until M6-04.
