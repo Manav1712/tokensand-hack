@@ -1,4 +1,3 @@
-import json
 import sqlite3
 import sys
 import uuid
@@ -8,8 +7,9 @@ from pathlib import Path
 import pytest
 
 from skill_warden.hashing import content_hash_v2
+from skill_warden.history import get_run, list_runs, record, verify
 from skill_warden.models import Report, Verdict
-from skill_warden.paths import data_dir
+from skill_warden.paths import config_file, data_dir
 from skill_warden.pipeline import scan, scan_skill
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,8 +21,8 @@ _COLUMNS = (
     "content_sha256",
     "decision",
     "reason",
-    "report_json",
-    "created_at",
+    "detail",
+    "decided_at",
 )
 
 
@@ -32,9 +32,9 @@ def _rows(home: Path) -> list[dict[str, str | None]]:
         conn.row_factory = sqlite3.Row
         found = conn.execute(
             """
-            SELECT run_id, skill_path, content_sha256, decision, reason, report_json, created_at
-            FROM runs
-            ORDER BY rowid
+            SELECT runs.run_id, skill_path, content_sha256, decision, reason, detail, decided_at
+            FROM runs JOIN verdicts ON runs.run_id = verdicts.run_id
+            ORDER BY verdicts.rowid
             """
         ).fetchall()
     return [{key: row[key] for key in _COLUMNS} for row in found]
@@ -45,19 +45,11 @@ def _assert_row(row: dict[str, str | None], path: Path, report: Report) -> None:
     assert row["content_sha256"] == content_hash_v2(path)
     assert row["decision"] == report.verdict.decision
     assert row["reason"] == report.verdict.reason
+    assert row["detail"] == report.verdict.detail
     uuid.UUID(str(row["run_id"]))
-    created = datetime.fromisoformat(str(row["created_at"]))
+    created = datetime.fromisoformat(str(row["decided_at"]))
     assert created.tzinfo is not None
     assert abs((datetime.now(UTC) - created).total_seconds()) < 120
-    body = json.loads(str(row["report_json"]))
-    assert body == {
-        "findings": [finding.to_row() for finding in report.findings],
-        "verdict": {
-            "decision": report.verdict.decision,
-            "reason": report.verdict.reason,
-            "detail": report.verdict.detail,
-        },
-    }
 
 
 def test_data_dir_prefers_skill_warden_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -100,6 +92,63 @@ def test_data_dir_uses_localappdata_on_windows(monkeypatch: pytest.MonkeyPatch, 
     monkeypatch.setattr(sys, "platform", "win32")
 
     assert data_dir() == local / "skill-warden"
+
+
+def test_data_dir_falls_back_to_roaming_on_windows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("SKILL_WARDEN_HOME", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    assert data_dir() == tmp_path / "AppData" / "Local" / "skill-warden"
+
+
+def test_config_file_uses_home_then_windows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("SKILL_WARDEN_CONFIG", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    assert config_file() == tmp_path / ".config" / "skill-warden" / "config.toml"
+
+    roaming = tmp_path / "Roaming"
+    monkeypatch.setenv("APPDATA", str(roaming))
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert config_file() == roaming / "skill-warden" / "config.toml"
+
+    monkeypatch.delenv("APPDATA", raising=False)
+    assert config_file() == tmp_path / "AppData" / "Roaming" / "skill-warden" / "config.toml"
+
+
+def test_empty_history_reads_as_nothing(history_home: Path) -> None:
+    assert list_runs() == []
+    assert get_run("missing") is None
+    assert verify() == []
+
+
+def test_unknown_run_is_missing(history_home: Path) -> None:
+    record(history_home / "skill", Report((), Verdict("ALLOW", "clean")), None, [])
+
+    assert get_run("missing") is None
+    assert list_runs(1)[0].decision == "ALLOW"
+
+
+def test_old_report_json_table_is_replaced(history_home: Path) -> None:
+    history_home.mkdir()
+    database = history_home / "history.sqlite3"
+    with sqlite3.connect(database) as conn:
+        conn.execute("CREATE TABLE runs (run_id TEXT, report_json TEXT)")
+
+    record(history_home / "skill", Report((), Verdict("ALLOW", "clean")), None, [])
+
+    assert verify() == []
+    with sqlite3.connect(database) as conn:
+        columns = [item[1] for item in conn.execute("PRAGMA table_info(runs)")]
+    assert "report_json" not in columns
 
 
 def test_scan_appends_one_row(history_home: Path) -> None:

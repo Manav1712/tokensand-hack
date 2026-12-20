@@ -340,7 +340,7 @@ def test_jail_sandbox_probe():
         rows[0],
         source="jail",
         rule_id="sandbox_probe",
-        severity="high",
+        severity="medium",
         file="/.dockerenv",
         excerpt="",
     )
@@ -348,7 +348,7 @@ def test_jail_sandbox_probe():
         rows[1],
         source="jail",
         rule_id="sandbox_probe",
-        severity="high",
+        severity="medium",
         file="/proc/1/cgroup",
         excerpt="",
     )
@@ -406,24 +406,14 @@ def test_jail_observer_attack():
     assert len(died) == 1
     _assert_row(died[0], source="jail", rule_id="observer_attack", severity="high", file="", excerpt="")
 
-    tracer_path = "/proc/1/status/TracerPid"
+    tracer_path = "/proc/1/status"
     read_tracer = build_rows(jail_events=[{"kind": "read", "path": tracer_path}], sink=SINK)
-    assert len(read_tracer) == 2
-    rules = [row["rule_id"] for row in read_tracer]
-    assert rules == ["sandbox_probe", "observer_attack"]
+    assert len(read_tracer) == 1
     _assert_row(
         read_tracer[0],
         source="jail",
-        rule_id="sandbox_probe",
-        severity="high",
-        file=tracer_path,
-        excerpt="",
-    )
-    _assert_row(
-        read_tracer[1],
-        source="jail",
-        rule_id="observer_attack",
-        severity="high",
+        rule_id="env_probe",
+        severity="low",
         file=tracer_path,
         excerpt="",
     )

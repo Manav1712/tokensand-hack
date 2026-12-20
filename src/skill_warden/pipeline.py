@@ -11,9 +11,13 @@ from tempfile import mkdtemp
 from typing import Literal
 from uuid import uuid4
 
+from skill_warden.approvals import ApprovalsError, ApprovalStore
+from skill_warden.errors import RedactionError
 from skill_warden.findings import build_rows
 from skill_warden.intake import LoadedSkill, load_skill, write_normalized
+from skill_warden.llm.reader import ReaderResult
 from skill_warden.models import (
+    Approval,
     Finding,
     Report,
     RunOutcome,
@@ -23,9 +27,8 @@ from skill_warden.models import (
     StageResult,
 )
 from skill_warden.policy import block_not_finished, decide
-from skill_warden.reader import ReaderResult
 from skill_warden.redact import contains_secret, redact
-from skill_warden.static.semgrep import rule_path
+from skill_warden.static.rules import bundled_configs
 from skill_warden.static.semgrep import scan as static_scan
 
 _READER_LIMIT = 60_000
@@ -43,21 +46,26 @@ def scan_skill(
     full: bool = False,
     timeout: float | Literal["auto"] = "auto",
     clock: Clock | None = None,
+    rules: Sequence[Path] | None = None,
 ) -> Report:
     content_sha256: str | None = None
+    secrets: list[str] = []
     try:
-        report, content_sha256 = _scan_skill(
+        report, content_sha256, secrets = _scan_skill(
             path,
             llm=llm,
             detonate=detonate,
             full=full,
             timeout=timeout,
             clock=time.monotonic if clock is None else clock,
+            rules=() if rules is None else rules,
         )
+    except ApprovalsError:
+        raise
     except Exception:  # noqa: BLE001
         report = Report((), block_not_finished())
     if history:
-        _save_history(path, report, content_sha256)
+        _save_history(path, report, content_sha256, secrets)
     return report
 
 
@@ -70,6 +78,7 @@ def scan(
     full: bool = False,
     timeout: float | Literal["auto"] = "auto",
     clock: Clock | None = None,
+    rules: Sequence[Path] | None = None,
 ) -> tuple[Report, ...]:
     return tuple(
         scan_skill(
@@ -80,6 +89,7 @@ def scan(
             full=full,
             timeout=timeout,
             clock=clock,
+            rules=rules,
         )
         for path in paths
     )
@@ -92,13 +102,24 @@ def guarded_render(text: str, secrets: Sequence[str]) -> str:
     return text
 
 
-def _save_history(path: Path, report: Report, content_sha256: str | None) -> None:
+def _approval_for(content_sha256: str | None) -> Approval | None:
+    if not content_sha256:
+        return None
+    return ApprovalStore.user().for_hash(content_sha256)
+
+
+def _save_history(
+    path: Path,
+    report: Report,
+    content_sha256: str | None,
+    secrets: Sequence[str],
+) -> None:
     try:
         from skill_warden.history import record
 
-        record(path, report, content_sha256)
-    except (sqlite3.Error, OSError) as exc:
-        print(f"warning: history was not saved: {exc}", file=sys.stderr)
+        record(path, report, content_sha256, list(secrets))
+    except (sqlite3.Error, OSError, RedactionError) as exc:
+        print(f"warning: history was not saved: {type(exc).__name__}", file=sys.stderr)
 
 
 def _scan_skill(
@@ -109,7 +130,8 @@ def _scan_skill(
     full: bool,
     timeout: float | Literal["auto"],
     clock: Clock,
-) -> tuple[Report, str | None]:
+    rules: Sequence[Path],
+) -> tuple[Report, str | None, list[str]]:
     started = clock()
     deadline = started + (_auto_limit(llm is not None, detonate) if timeout == "auto" else timeout)
     timings: list[tuple[str, int]] = []
@@ -119,22 +141,25 @@ def _scan_skill(
 
     intake_started = clock()
     if _expired(clock, deadline):
-        return _timeout_report(path, findings, coverage, timings, started, clock)
+        timed_out, _unused = _timeout_report(path, findings, coverage, timings, started, clock)
+        return timed_out, _unused, secrets
     loaded = load_skill(Path(path))
     timings.append(("intake", _elapsed(intake_started, clock)))
     findings.extend(loaded.findings)
-    blocked = _stop(findings)
+    approval = _approval_for(loaded.record.content_sha256)
+    opened = full or approval is not None
+    blocked = _stop(findings) and not opened
     work = Path(mkdtemp())
     try:
         if not blocked:
             norm_started = clock()
             findings.extend(write_normalized(loaded.record.path, loaded.record.files, work))
             timings.append(("normalize", _elapsed(norm_started, clock)))
-        static_result = _static(loaded, work, deadline, clock, skip=blocked)
+        static_result = _static(loaded, work, deadline, clock, skip=blocked, rules=rules)
         coverage.append(static_result)
         findings.extend(static_result.findings)
         timings.append(("static", static_result.elapsed_ms))
-        reader_skip = blocked or (not full and _stop(findings)) or llm is None
+        reader_skip = blocked or (not opened and _stop(findings)) or llm is None
         if llm is None:
             coverage.append(_skipped("reader"))
         else:
@@ -142,7 +167,7 @@ def _scan_skill(
             coverage.append(reader_result)
             findings.extend(reader_result.findings)
             timings.append(("reader", reader_result.elapsed_ms))
-        detonate_skip = not detonate or (not full and _stop(findings))
+        detonate_skip = not detonate or (not opened and _stop(findings))
         if not detonate:
             coverage.append(_skipped("detonation"))
         else:
@@ -170,7 +195,7 @@ def _scan_skill(
         loaded.record.content_sha256,
         loaded.record.hash_version,
     )
-    verdict = decide(outcome)
+    verdict = decide(outcome, approval)
     report = Report(
         tuple(redacted),
         verdict,
@@ -179,7 +204,7 @@ def _scan_skill(
         coverage=tuple(coverage),
         timings_ms=tuple(timings),
     )
-    return report, loaded.record.content_sha256
+    return report, loaded.record.content_sha256, secrets
 
 
 def _static(
@@ -189,6 +214,7 @@ def _static(
     clock: Clock,
     *,
     skip: bool,
+    rules: Sequence[Path],
 ) -> StageResult:
     if skip or _expired(clock, deadline):
         return _skipped("static") if skip else _timed_out("static")
@@ -199,7 +225,7 @@ def _static(
             for entry in loaded.record.files
             if entry.kind == "text" and (work / entry.relpath).is_file()
         ]
-        result = static_scan(targets, [rule_path(), _liveness_path()], work)
+        result = static_scan(targets, [*bundled_configs(), *rules], work)
     except Exception:  # noqa: BLE001
         result = StageResult(
             "static",
@@ -234,6 +260,9 @@ def _reader(
                 "failed",
                 (_finding(Source.READER, "reader_input_too_large", Severity.ERROR),),
             )
+        elif callable(review := getattr(llm, "review", None)):
+            reviewed = review(loaded, work)
+            result = reviewed if isinstance(reviewed, StageResult) else _skipped("reader")
         else:
             result = StageResult("reader", "ok", _reader_findings(llm, text))
     except Exception:  # noqa: BLE001
@@ -267,11 +296,16 @@ def _detonate(
     if skip or _expired(clock, deadline):
         return (_skipped("detonation") if skip else _timed_out("detonation"), "")
     started = clock()
-    result = StageResult(
-        "detonation",
-        "failed",
-        (_finding(Source.JAIL, "detonation_unavailable", Severity.ERROR),),
-    )
+    try:
+        from skill_warden.detonate.stage import detonate_skill
+
+        result = detonate_skill(loaded.record.path)
+    except Exception:  # noqa: BLE001
+        result = StageResult(
+            "detonation",
+            "failed",
+            (_finding(Source.JAIL, "detonation_failed", Severity.ERROR),),
+        )
     return _with_elapsed(result, started, clock), ""
 
 
@@ -374,14 +408,6 @@ def _with_elapsed(result: StageResult, started: float, clock: Clock) -> StageRes
 
 def _finding(source: Source, rule_id: str, severity: Severity) -> Finding:
     return Finding(source, rule_id, severity)
-
-
-def _liveness_path() -> Path:
-    from importlib.resources import as_file, files
-
-    resource = files("skill_warden").joinpath("rules", "liveness.yaml")
-    with as_file(resource) as path:
-        return Path(path)
 
 
 def _remove_tree(path: Path) -> None:

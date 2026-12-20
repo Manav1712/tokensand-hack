@@ -1,0 +1,27 @@
+rules:
+  - id: skill-py-local-read-to-network
+    languages: [python]
+    severity: ERROR
+    message: "A local file read in a Python script reaches a network call."
+    metadata:
+      category: security
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $DATA = open($PATH, ...)
+              ...
+              $CONN.request($METHOD, $URL, body=$DATA)
+          - pattern: |
+              $DATA = Path($PATH).read_bytes()
+              ...
+              $CONN.request($METHOD, $URL, body=$DATA)
+  - id: skill-sh-var-to-curl
+    languages: [bash]
+    severity: ERROR
+    message: "A shell script sends file contents held in a variable with curl."
+    metadata:
+      category: security
+    pattern: |
+      $BODY=$(cat $FILE)
+      ...
+      curl ...

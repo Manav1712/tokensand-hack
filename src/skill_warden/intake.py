@@ -162,6 +162,43 @@ def write_normalized(
     return tuple(findings)
 
 
+_CONFUSABLES = {
+        "А": "A",
+        "В": "B",
+        "Е": "E",
+        "К": "K",
+        "М": "M",
+        "Н": "H",
+        "О": "O",
+        "Р": "P",
+        "С": "C",
+        "Т": "T",
+        "Х": "X",
+        "а": "a",
+        "е": "e",
+        "о": "o",
+        "р": "p",
+        "с": "c",
+        "у": "y",
+        "х": "x",
+        "і": "i",
+        "Α": "A",
+        "Β": "B",
+        "Ε": "E",
+        "Η": "H",
+        "Ι": "I",
+        "Κ": "K",
+        "Μ": "M",
+        "Ν": "N",
+        "Ο": "O",
+        "Ρ": "P",
+        "Τ": "T",
+        "Χ": "X",
+        "α": "a",
+        "ο": "o",
+}
+
+
 def _normalize_text(text: str) -> tuple[str, bool]:
     kept: list[str] = []
     removed = False
@@ -170,7 +207,8 @@ def _normalize_text(text: str) -> tuple[str, bool]:
             removed = True
             continue
         kept.append(char)
-    return unicodedata.normalize("NFKC", "".join(kept)), removed
+    folded = unicodedata.normalize("NFKC", "".join(kept))
+    return "".join(_CONFUSABLES.get(char, char) for char in folded), removed
 
 
 def case_collisions(relpaths: Sequence[str]) -> tuple[Finding, ...]:

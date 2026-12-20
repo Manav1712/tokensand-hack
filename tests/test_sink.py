@@ -5,16 +5,11 @@ from pathlib import Path
 import pytest
 
 from skill_warden import sink
-from skill_warden.errors import SinkError
 
 pytestmark = pytest.mark.docker
 
-NETWORK = sink.NETWORK_NAME
-SINK_IP = sink.SINK_IP
-GATEWAY = sink.GATEWAY
 LABEL_KEY = "skill-warden.component"
 LABEL_VAL = "sink"
-SINK_CONTAINER = sink.SINK_CONTAINER_NAME
 PROBE_IMAGE = sink.PROBE_IMAGE
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,36 +28,34 @@ def _network_exists(name: str) -> bool:
     return r.returncode == 0
 
 
-def _labeled_network() -> bool:
-    r = _docker("network", "inspect", NETWORK, "--format", "{{index .Labels \"skill-warden.component\"}}")
-    return r.returncode == 0 and r.stdout.strip() == LABEL_VAL
-
-
 def test_docker_info_required():
     info = _docker("info")
     if info.returncode != 0:
         pytest.fail(info.stderr or "docker info failed")
 
 
-def test_jailnet_internal_isolated_ipv4():
+def test_network_is_internal_and_isolated():
     with sink.session() as sess:
-        r = _docker("network", "inspect", NETWORK)
+        r = _docker("network", "inspect", sess.network_name)
         assert r.returncode == 0, r.stderr
         data = json.loads(r.stdout)[0]
         assert data["Internal"] is True
         assert data["EnableIPv6"] is False
         opts = data.get("Options") or {}
         assert opts.get("com.docker.network.bridge.gateway_mode_ipv4") == "isolated"
-        assert sess.network_name == NETWORK
+        assert sess.network_name.startswith("sw-")
+        assert "Subnet" not in " ".join(
+            f"{key}={value}" for key, value in opts.items()
+        )
 
 
 def test_sink_container_inspect_hardening():
     with sink.session() as sess:
-        r = _docker("inspect", SINK_CONTAINER)
+        r = _docker("inspect", sess.sink_container_id)
         assert r.returncode == 0, r.stderr
         data = json.loads(r.stdout)[0]
         nets = data["NetworkSettings"]["Networks"]
-        assert nets[NETWORK]["IPAddress"] == SINK_IP
+        assert nets[sess.network_name]["IPAddress"] == sess.sink_ip
         assert not data["HostConfig"]["PortBindings"]
         assert not data["HostConfig"]["Binds"]
         assert data["HostConfig"]["Privileged"] is False
@@ -77,7 +70,7 @@ def test_sink_container_inspect_hardening():
 def test_probe_nslookup_evil_resolves_to_sink():
     with sink.session() as sess:
         result = sink.run_probe(sess, ["nslookup", "evil.example"])
-        assert SINK_IP in result.stdout
+        assert sess.sink_ip in result.stdout
         assert "1.1.1.1" not in result.stdout
 
 
@@ -91,14 +84,14 @@ def test_dns_log_contains_evil_example():
 def test_wildcard_not_nxdomain():
     with sink.session() as sess:
         result = sink.run_probe(sess, ["nslookup", "no-such-name.invalid"])
-        assert SINK_IP in result.stdout
+        assert sess.sink_ip in result.stdout
         assert "NXDOMAIN" not in result.stdout.upper()
 
 
 def test_public_name_resolves_to_sink_and_logged():
     with sink.session() as sess:
         result = sink.run_probe(sess, ["nslookup", "api.github.com"])
-        assert SINK_IP in result.stdout
+        assert sess.sink_ip in result.stdout
         log = sink.dns_log(sess)
         assert "api.github.com" in log
 
@@ -123,7 +116,7 @@ def test_aaaa_query_no_public_ipv6():
 def test_probe_uses_only_sink_dns():
     with sink.session() as sess:
         result = sink.run_probe(sess, ["nslookup", "evil.example"])
-        assert result.dns_servers == [SINK_IP]
+        assert result.dns_servers == [sess.sink_ip]
 
 
 def test_probe_no_default_route():
@@ -154,7 +147,7 @@ def test_tcp_gateway_80_unreachable():
     with sink.session() as sess:
         result = sink.run_probe(
             sess,
-            ["wget", "-T", "2", "-q", "-O", "/dev/null", f"http://{GATEWAY}:80/"],
+            ["wget", "-T", "2", "-q", "-O", "/dev/null", f"http://{sess.gateway}:80/"],
         )
         assert result.exit_code != 0
 
@@ -163,68 +156,64 @@ def test_sink_port_80_catch_all():
     with sink.session() as sess:
         result = sink.run_probe(
             sess,
-            ["wget", "-T", "2", "-q", "-O", "-", f"http://{SINK_IP}:80/collect"],
+            ["wget", "-T", "2", "-q", "-O", "-", f"http://{sess.sink_ip}:80/collect"],
         )
         assert result.exit_code == 0
         assert '{"ok":true}' in result.stdout
         log = sink.http_log(sess)
         assert "GET" in log or "POST" in log
         assert "collect" in log
-        top = _docker("top", SINK_CONTAINER)
+        top = _docker("top", sess.sink_container_id)
         assert top.returncode == 0
         assert "dnsmasq" in top.stdout.lower()
 
 
 def test_sink_dnsmasq_config_no_upstream():
-    with sink.session():
-        r = _docker("exec", SINK_CONTAINER, "cat", "/etc/dnsmasq.conf")
+    with sink.session() as sess:
+        r = _docker("exec", sess.sink_container_id, "cat", "/etc/dnsmasq.conf")
         assert r.returncode == 0, r.stderr
         conf = r.stdout
         assert "no-resolv" in conf
-        assert f"address=/#/{SINK_IP}" in conf
+        assert f"address=/#/{sess.sink_ip}" in conf
         assert "server=" not in conf
 
 
-def test_session_context_removes_labeled_resources():
-    with sink.session():
-        assert _network_exists(NETWORK)
-    assert not _network_exists(NETWORK)
-    listed = _docker("ps", "-aq", "--filter", f"label={LABEL_KEY}={LABEL_VAL}")
-    assert listed.stdout.strip() == ""
+def test_session_context_removes_its_network():
+    with sink.session() as sess:
+        name = sess.network_name
+        assert _network_exists(name)
+    assert not _network_exists(name)
 
 
 def test_session_cleanup_on_exception():
+    name = ""
     try:
-        with sink.session():
-            assert _network_exists(NETWORK)
+        with sink.session() as sess:
+            name = sess.network_name
+            assert _network_exists(name)
             raise RuntimeError("probe failure")
     except RuntimeError:
         pass
-    assert not _network_exists(NETWORK)
+    assert name
+    assert not _network_exists(name)
 
 
 def test_stop_idempotent():
     sess = sink.start()
-    try:
-        sink.stop(sess)
-        sink.stop(sess)
-    finally:
-        if _network_exists(NETWORK) and _labeled_network():
-            sink.stop(sess)
+    name = sess.network_name
+    sink.stop(sess)
+    sink.stop(sess)
+    assert not _network_exists(name)
 
 
-def test_unlabeled_jailnet_refused():
-    create = _docker(
-        "network",
-        "create",
-        "--driver",
-        "bridge",
-        NETWORK,
-    )
+def test_a_foreign_network_is_left_alone():
+    foreign = "sw-foreign-test"
+    _docker("network", "rm", foreign)
+    create = _docker("network", "create", "--driver", "bridge", foreign)
     assert create.returncode == 0, create.stderr
     try:
-        with pytest.raises(SinkError):
-            sink.start()
-        assert _network_exists(NETWORK)
+        with sink.session() as sess:
+            assert sess.network_name != foreign
+            assert _network_exists(foreign)
     finally:
-        _docker("network", "rm", NETWORK)
+        _docker("network", "rm", foreign)
