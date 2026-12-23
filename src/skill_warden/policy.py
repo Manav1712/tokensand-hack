@@ -2,9 +2,18 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from skill_warden.models import Approval, Finding, RunOutcome, Severity, Source, Verdict
+from skill_warden.models import (
+    Approval,
+    Finding,
+    RunOutcome,
+    Severity,
+    Source,
+    Stage,
+    Verdict,
+)
 
 _HIGH = frozenset({Severity.HIGH, Severity.CRITICAL})
+_COMPLETE = frozenset({"ok", "complete"})
 
 
 def block_not_finished() -> Verdict:
@@ -22,7 +31,7 @@ def decide(outcome: RunOutcome, approval: Approval | None = None) -> Verdict:
         return Verdict("BLOCK", "timeout")
     if outcome.status != "completed":
         return block_not_finished()
-    if not outcome.findings:
+    if not outcome.findings and not outcome.stage_results:
         return Verdict("BLOCK", "no_findings")
 
     canary = _first(outcome, approval, source=Source.CANARY)
@@ -41,16 +50,16 @@ def decide(outcome: RunOutcome, approval: Approval | None = None) -> Verdict:
     if high is not None:
         return Verdict("BLOCK", "high_finding", high.rule_id)
 
-    if "static" in outcome.stages_requested and not _stage_reported(
-        outcome.findings, Source.SEMGREP
+    if "static" in outcome.stages_requested and not _stage_complete(
+        outcome, "static", Source.SEMGREP
     ):
         return Verdict("BLOCK", "semgrep_missing")
-    if "reader" in outcome.stages_requested and not _stage_reported(
-        outcome.findings, Source.READER
+    if "reader" in outcome.stages_requested and not _stage_complete(
+        outcome, "reader", Source.READER
     ):
         return Verdict("BLOCK", "reader_missing")
-    if "detonation" in outcome.stages_requested and not _stage_reported(
-        outcome.findings, Source.JAIL
+    if "detonation" in outcome.stages_requested and not _stage_complete(
+        outcome, "detonation", Source.JAIL
     ):
         return Verdict("BLOCK", "detonation_missing")
 
@@ -95,6 +104,15 @@ def _first(
             continue
         return finding
     return None
+
+
+def _stage_complete(outcome: RunOutcome, stage: Stage, source: Source) -> bool:
+    if outcome.stage_results:
+        return any(
+            item.stage == stage and item.status in _COMPLETE
+            for item in outcome.stage_results
+        )
+    return _stage_reported(outcome.findings, source)
 
 
 def _stage_reported(findings: Sequence[Finding], source: Source) -> bool:

@@ -54,7 +54,7 @@ def main(argv: Sequence[str] | None = None, *, confirm: Confirm | None = None) -
         if args.command == "init":
             return _init()
         if args.command == "doctor":
-            return run_doctor(_doctor_reader(args))
+            return run_doctor(_doctor_reader(args), docker=args.docker)
         if args.command == "history":
             return _history_command(args.limit, args.verify)
         if args.command == "show":
@@ -66,10 +66,16 @@ def main(argv: Sequence[str] | None = None, *, confirm: Confirm | None = None) -
         config = load_config(Path(args.config) if args.config else None)
         paths = _skill_paths(args.paths, config, installed=args.installed)
         reader = None if args.no_llm else build_reader(args.llm, args.llm_base_url, args.llm_key_env)
-        timeout: float | Literal["auto"] = "auto"
+        timeout: float | Literal["auto"] = (
+            "auto"
+            if config.scan.timeout_seconds == "auto"
+            else float(config.scan.timeout_seconds)
+        )
         if args.timeout:
             timeout = float(args.timeout)
         rules = [Path(item) for item in (*config.static.extra_configs, *args.rules)]
+        full = args.full or not config.scan.short_circuit
+        semgrep_path = Path(config.static.semgrep_path) if config.static.semgrep_path else None
     except _Usage as exc:
         message = redact(str(exc), _secrets())
         print(_USAGE, file=sys.stderr)
@@ -93,9 +99,14 @@ def main(argv: Sequence[str] | None = None, *, confirm: Confirm | None = None) -
             llm=reader,
             detonate=args.detonate,
             history=not args.no_history and config.scan.history,
-            full=args.full,
+            full=full,
             timeout=timeout,
             rules=rules,
+            max_files=config.intake.max_files,
+            max_total_bytes=config.intake.max_total_bytes,
+            max_file_bytes=config.intake.max_file_bytes,
+            static_timeout=config.static.timeout_seconds,
+            semgrep_path=semgrep_path,
         )
     except ApprovalsError as exc:
         print(f"skill-warden: {exc.message}", file=sys.stderr)

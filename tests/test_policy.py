@@ -615,3 +615,91 @@ def test_adding_findings_keeps_a_block(prefix, blocking, suffix, extra, stages):
 
     assert decide(base).decision == "BLOCK"
     assert decide(added).decision == decide(base).decision
+
+
+def test_completed_stage_with_zero_findings_is_allow():
+    from skill_warden.models import StageResult
+
+    outcome = RunOutcome(
+        uuid4(),
+        "completed",
+        frozenset({"static"}),
+        (),
+        "abc",
+        2,
+        stage_results=(StageResult("static", "complete", ()),),
+    )
+
+    assert decide(outcome) == Verdict("ALLOW", "clean")
+
+
+@pytest.mark.parametrize("status", ("partial", "unsupported", "skipped", "failed", "timeout"))
+def test_incomplete_stage_without_findings_is_block(status: str):
+    from skill_warden.models import StageResult
+
+    outcome = RunOutcome(
+        uuid4(),
+        "completed",
+        frozenset({"static"}),
+        (),
+        "abc",
+        2,
+        stage_results=(StageResult("static", status, ()),),  # type: ignore[arg-type]
+    )
+
+    assert decide(outcome) == Verdict("BLOCK", "semgrep_missing")
+
+
+def test_missing_stage_result_for_requested_stage_is_block():
+    from skill_warden.models import StageResult
+
+    outcome = RunOutcome(
+        uuid4(),
+        "completed",
+        frozenset({"static", "reader"}),
+        (),
+        "abc",
+        2,
+        stage_results=(StageResult("static", "complete", ()),),
+    )
+
+    assert decide(outcome) == Verdict("BLOCK", "reader_missing")
+
+    reader_ok = RunOutcome(
+        uuid4(),
+        "completed",
+        frozenset({"static", "reader"}),
+        (),
+        "abc",
+        2,
+        stage_results=(
+            StageResult("static", "complete", ()),
+            StageResult("reader", "ok", ()),
+        ),
+    )
+    assert decide(reader_ok) == Verdict("ALLOW", "clean")
+
+    det_missing = RunOutcome(
+        uuid4(),
+        "completed",
+        frozenset({"static", "detonation"}),
+        (),
+        "abc",
+        2,
+        stage_results=(StageResult("static", "complete", ()),),
+    )
+    assert decide(det_missing) == Verdict("BLOCK", "detonation_missing")
+
+    det_ok = RunOutcome(
+        uuid4(),
+        "completed",
+        frozenset({"static", "detonation"}),
+        (),
+        "abc",
+        2,
+        stage_results=(
+            StageResult("static", "complete", ()),
+            StageResult("detonation", "complete", ()),
+        ),
+    )
+    assert decide(det_ok) == Verdict("ALLOW", "clean")

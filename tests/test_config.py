@@ -134,3 +134,53 @@ def test_cli_reports_the_key_path(
 
     assert code == 2
     assert "tool" in capsys.readouterr().err
+
+
+def test_config_options_are_wired_and_llm_is_not_implicit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from skill_warden.cli import main
+    from skill_warden.models import Report, Verdict
+
+    path = tmp_path / "config.toml"
+    path.write_text(
+        "[scan]\n"
+        "timeout_seconds = 12\n"
+        "short_circuit = false\n"
+        "history = false\n"
+        "[intake]\n"
+        "max_files = 10\n"
+        "max_total_bytes = 2048\n"
+        "max_file_bytes = 1024\n"
+        "[static]\n"
+        "timeout_seconds = 15\n"
+        'semgrep_path = "/custom/semgrep"\n'
+        "[llm]\n"
+        'provider = "openai"\n'
+        'model = "gpt-5"\n',
+        encoding="utf-8",
+    )
+    skill = tmp_path / "skill"
+    skill.mkdir()
+    (skill / "SKILL.md").write_text("---\nname: a\ndescription: b\n---\nhello\n", encoding="utf-8")
+    seen: dict[str, object] = {}
+
+    def fake_scan(paths, **kwargs: object):
+        seen.update(kwargs)
+        return (Report((), Verdict("ALLOW", "clean")),)
+
+    monkeypatch.setattr("skill_warden.cli.scan", fake_scan)
+
+    code = main(["scan", str(skill), "--config", str(path)])
+
+    assert code == 0
+    assert seen["llm"] is None
+    assert seen["timeout"] == 12.0
+    assert seen["full"] is True
+    assert seen["history"] is False
+    assert seen["max_files"] == 10
+    assert seen["max_total_bytes"] == 2048
+    assert seen["max_file_bytes"] == 1024
+    assert seen["static_timeout"] == 15.0
+    assert seen["semgrep_path"] == Path("/custom/semgrep")

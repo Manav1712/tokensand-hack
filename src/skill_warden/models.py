@@ -12,10 +12,13 @@ _ROW_KEYS = ("source", "rule_id", "severity", "file", "excerpt", "evidence_hash"
 _DECISIONS = frozenset({"BLOCK", "ASK", "ALLOW"})
 _FILE_KINDS = frozenset({"text", "binary"})
 _STAGES = frozenset({"static", "reader", "detonation"})
-_STAGE_STATUSES = frozenset({"ok", "failed", "timeout", "skipped"})
+_STAGE_STATUSES = frozenset(
+    {"ok", "complete", "failed", "timeout", "skipped", "unsupported", "partial"}
+)
 _RUN_STATUSES = frozenset({"completed", "timeout", "error"})
 
 Stage = Literal["static", "reader", "detonation"]
+StageStatus = Literal["ok", "complete", "failed", "timeout", "skipped", "unsupported", "partial"]
 
 
 class Severity(StrEnum):
@@ -143,30 +146,46 @@ class StageResult:
     """
 
     stage: Stage
-    status: Literal["ok", "failed", "timeout", "skipped"]
+    status: StageStatus
     findings: tuple[Finding, ...]
     detail: str = ""
     elapsed_ms: int = 0
     secrets: tuple[str, ...] = field(default=(), repr=False)
+    requested: bool = True
+    expected_targets: tuple[str, ...] = ()
+    analyzed_targets: tuple[str, ...] = ()
+    unsupported_targets: tuple[str, ...] = ()
+    errors: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.stage not in _STAGES:
             raise ValueError("stage must be static, reader, or detonation")
         if self.status not in _STAGE_STATUSES:
-            raise ValueError("status must be ok, failed, timeout, or skipped")
+            raise ValueError(
+                "status must be ok, complete, failed, timeout, skipped, unsupported, or partial"
+            )
         secrets = tuple(self.secrets)
         if any(not isinstance(item, str) for item in secrets):
             raise TypeError("secrets must be strings")
         object.__setattr__(self, "findings", _freeze_findings(self.findings))
         object.__setattr__(self, "secrets", secrets)
+        object.__setattr__(self, "expected_targets", tuple(self.expected_targets))
+        object.__setattr__(self, "analyzed_targets", tuple(self.analyzed_targets))
+        object.__setattr__(self, "unsupported_targets", tuple(self.unsupported_targets))
+        object.__setattr__(self, "errors", tuple(self.errors))
 
     def public(self) -> dict[str, object]:
         return {
             "stage": self.stage,
             "status": self.status,
+            "requested": self.requested,
             "findings": self.findings,
             "detail": self.detail,
             "elapsed_ms": self.elapsed_ms,
+            "expected_targets": self.expected_targets,
+            "analyzed_targets": self.analyzed_targets,
+            "unsupported_targets": self.unsupported_targets,
+            "errors": self.errors,
         }
 
 
@@ -178,6 +197,7 @@ class RunOutcome:
     findings: tuple[Finding, ...]
     content_sha256: str | None
     hash_version: int
+    stage_results: tuple[StageResult, ...] = ()
 
     def __post_init__(self) -> None:
         if self.status not in _RUN_STATUSES:
@@ -185,8 +205,12 @@ class RunOutcome:
         stages = frozenset(self.stages_requested)
         if not stages <= _STAGES:
             raise ValueError("stage must be static, reader, or detonation")
+        stage_results = tuple(self.stage_results)
+        if any(not isinstance(item, StageResult) for item in stage_results):
+            raise TypeError("stage_results must be StageResult values")
         object.__setattr__(self, "stages_requested", stages)
         object.__setattr__(self, "findings", _freeze_findings(self.findings))
+        object.__setattr__(self, "stage_results", stage_results)
 
 
 @dataclass(frozen=True)
