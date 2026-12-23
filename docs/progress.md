@@ -13,9 +13,9 @@ Read this first when returning to the repository. Architecture is in `docs/archi
 
 ## Re-entry Note
 
-- **2026-12-23 (M6):**
-  - **Stopped:** Completed M6.1–M6.5 on branch `cursor/product-architecture-migration-2c2c`. Disabled placeholder `true` detonation (`detonation_unavailable`, cannot be overridden by approvals), wired `doctor --docker` to report detonation unavailable, separated stage completion from findings in `StageResult`/`RunOutcome`/`policy.py`, wired all supported config options in `cli.py`/`pipeline.py`, stabilized Semgrep rule IDs and package-relative paths with `--disable-nosem` and `--no-git-ignore`, and reconciled docs/ADRs. Verified 100% branch & mutation coverage on `policy.py` and ≥90% mutation kill rate on `static/semgrep.py`.
-  - **Next:** Implement M7 (immutable package snapshots, evidence, capabilities, and instruction-to-file references).
+- **2026-12-23 (M6–M14 Developer Preview):**
+  - **Stopped:** Completed the engineering migration across M6–M10, M11 (manifest & automated harness), M12 (developer preview docs, packaging, demo), M13 (pilot protocol & reviewer worksheet prepared; empirical validation remains blocked on external participants), and M14 (typed static review expectations) on branch `cursor/product-architecture-migration-2c2c`.
+  - **Next:** Expand real-world licensed historical dataset & benign corpus, run pinned competitor benchmarks, finalize public PyPI distribution name, and execute M13 external developer pilot after maintainer outreach authorization.
 
 ## Baseline Verification (2026-12-23)
 
@@ -44,11 +44,11 @@ Independently verified `main` at `c81c60f` before migration:
 | Milestone | Category | Status | Notes |
 | --- | --- | --- | --- |
 | **M6** Restore correctness & migrate architecture | Engineering | **Completed and verified** | M6.1–M6.5 done; `policy.py` 100% mutants killed, `static/semgrep.py` ≥90% |
-| **M7** Package snapshots & evidence infrastructure | Engineering | Not started | Next |
-| **M8** Version comparison engine | Engineering | Not started | `skill-warden diff` |
-| **M9** Security-relevant instruction change analysis | Engineering | Not started | Git push, publish, delete safeguards + optional LLM |
-| **M10** Git repository & pull request integration | Engineering | Not started | `skill-warden review` + GitHub Actions example |
-| **M11** Evaluation & competitive benchmarking | Engineering / Empirical | Not started | Manifest, benign corpus, harness, benchmark results |
-| **M12** Developer preview & open-source readiness | Engineering | Not started | README, security/threat docs, packaging, demo |
-| **M13** External developer validation | Empirical product validation | Blocked (external participants) | Protocol & worksheet to be prepared; requires real external developers |
-| **M14** Security regression checks | Engineering | Not started | Typed static review expectations |
+| **M7** Package snapshots & evidence infrastructure | Engineering | **Completed and verified** | `snapshot.py`, `evidence.py`, `capabilities.py`, `references.py` |
+| **M8** Version comparison engine | Engineering | **Completed and verified** | Pure `comparison.py` + `analyzer.py`, line-shift-tolerant diffs, approval invalidation |
+| **M9** Security-relevant instruction change analysis | Engineering | **Completed and verified** | `instructions.py` (git push, publish, delete, safeguards) + optional tool-free `llm/diff_review.py` |
+| **M10** Git repository & pull request integration | Engineering | **Completed and verified** | `git_review.py`, `reporting.py`, `diff`/`review` CLI, `docs/examples/skill-review.yml` |
+| **M11** Evaluation & competitive benchmarking | Engineering / Empirical | **Partially implemented** | Automated harness (`scripts/eval_review.py`) and manifest (`eval/review_manifest.json`) verified (8/8 offline controls); full 20-case licensed corpus expansion & competitor benchmark runs remain |
+| **M12** Developer preview & open-source readiness | Engineering | **Completed and verified** | `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/{threat-model,limitations,evaluation}.md`, `examples/skill-update-demo/`, packaging tests passing |
+| **M13** External developer validation | Empirical product validation | **Blocked (external participants)** | Pilot protocol & reviewer worksheet in `docs/validation/`; requires external outreach authorization and real participants |
+| **M14** Security regression checks | Engineering | **Completed and verified** | `expectations.py` typed static policy (`[expectations]` / `[review]`) with explicit `unknown` outcomes |
