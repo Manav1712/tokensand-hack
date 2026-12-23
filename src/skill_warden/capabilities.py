@@ -194,6 +194,12 @@ def _extract_declared_tools(skill_md: str) -> list[Capability]:
     return results
 
 
+_DOC_PROHIBITION_RE = re.compile(
+    r"\b(?:never|do\s+not|don't|must\s+not|prohibit(?:ed)?|forbid(?:den)?|avoid)\b",
+    re.IGNORECASE,
+)
+
+
 def _scan_text_lines(
     relpath: str,
     text: str,
@@ -232,6 +238,9 @@ def _scan_text_lines(
                     evidence=ev,
                 )
             )
+
+        if basis is ObservationBasis.DOCUMENTATION and _DOC_PROHIBITION_RE.search(stripped):
+            continue
 
         _match_group(
             results,
