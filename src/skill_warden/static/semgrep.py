@@ -82,8 +82,9 @@ def scan(
     started = time.monotonic()
     workdir.mkdir(parents=True, exist_ok=True)
     liveness = _liveness_file(workdir)
-    targets = [path for path in files if path.is_file()]
-    targets.append(liveness)
+    skill_targets = [path for path in files if path.is_file()]
+    targets = [*skill_targets, liveness]
+    expected = tuple(_relative_file(str(target), workdir) for target in skill_targets)
     binary = resolve_binary(
         configured,
         Path(sys.executable) if executable is None else executable,
@@ -95,6 +96,8 @@ def scan(
             (_finding("semgrep_unavailable", Severity.ERROR, "reinstall skill-warden"),),
             "semgrep_unavailable",
             started,
+            expected_targets=expected,
+            errors=("semgrep_unavailable",),
         )
     argv = _argv(binary, rules, targets)
     env = _child_env()
@@ -107,6 +110,8 @@ def scan(
             (_finding("semgrep_timeout", Severity.ERROR),),
             "semgrep_timeout",
             started,
+            expected_targets=expected,
+            errors=("semgrep_timeout",),
         )
     except Exception:  # noqa: BLE001
         return _result(
@@ -114,8 +119,10 @@ def scan(
             (_finding("semgrep_failed", Severity.ERROR, "run"),),
             "run",
             started,
+            expected_targets=expected,
+            errors=("semgrep_failed",),
         )
-    return _interpret(completed, targets, liveness, started)
+    return _interpret(completed, targets, liveness, started, workdir, _rule_prefixes(rules))
 
 
 def _liveness_file(workdir: Path) -> Path:
@@ -132,6 +139,8 @@ def _argv(binary: Path, rules: Sequence[Path], targets: Sequence[Path]) -> list[
         "--json",
         "--metrics=off",
         "--disable-version-check",
+        "--disable-nosem",
+        "--no-git-ignore",
         "--scan-unknown-extensions",
         "--timeout",
         _PER_TARGET_TIMEOUT,
@@ -177,13 +186,19 @@ def _interpret(
     targets: Sequence[Path],
     liveness: Path,
     started: float,
+    workdir: Path,
+    prefixes: Sequence[str],
 ) -> StageResult:
+    skill_targets = [target for target in targets if target != liveness]
+    expected = tuple(_relative_file(str(target), workdir) for target in skill_targets)
     if completed.timed_out:
         return _result(
             "timeout",
             (_finding("semgrep_timeout", Severity.ERROR),),
             "semgrep_timeout",
             started,
+            expected_targets=expected,
+            errors=("semgrep_timeout",),
         )
     if completed.returncode != 0:
         detail = str(completed.returncode)
@@ -192,6 +207,8 @@ def _interpret(
             (_finding("semgrep_failed", Severity.ERROR, detail),),
             detail,
             started,
+            expected_targets=expected,
+            errors=("semgrep_failed",),
         )
     try:
         payload = json.loads(completed.stdout)
@@ -201,6 +218,8 @@ def _interpret(
             (_finding("semgrep_failed", Severity.ERROR, "stdout"),),
             "stdout",
             started,
+            expected_targets=expected,
+            errors=("semgrep_failed",),
         )
     if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
         return _result(
@@ -208,6 +227,8 @@ def _interpret(
             (_finding("semgrep_failed", Severity.ERROR, "stdout"),),
             "stdout",
             started,
+            expected_targets=expected,
+            errors=("semgrep_failed",),
         )
     findings = _error_findings(payload)
     results = payload["results"]
@@ -215,9 +236,12 @@ def _interpret(
     if len(liveness_hits) != 1:
         findings.append(_finding("semgrep_liveness_failed", Severity.ERROR))
     scanned = _scanned(payload)
+    analyzed: list[str] = []
     for target in targets:
         if not _was_scanned(target, scanned):
             findings.append(_finding("target_not_scanned", Severity.ERROR, target.name))
+        elif target != liveness:
+            analyzed.append(_relative_file(str(target), workdir))
     saw_real = False
     for item in results:
         if not isinstance(item, dict):
@@ -226,16 +250,21 @@ def _interpret(
         if item in liveness_hits:
             continue
         saw_real = True
-        findings.append(_result_finding(item))
+        findings.append(_result_finding(item, workdir, prefixes))
     if _clean(findings) and not saw_real:
         findings.append(_finding("semgrep.ok", Severity.INFO))
     status: Literal["ok", "failed"] = "ok" if _clean(findings) else "failed"
-    detail = ""
-    for finding in findings:
-        if finding.severity is Severity.ERROR:
-            detail = finding.rule_id
-            break
-    return _result(status, tuple(findings), detail, started)
+    errors = tuple(finding.rule_id for finding in findings if finding.severity is Severity.ERROR)
+    detail = errors[0] if errors else ""
+    return _result(
+        status,
+        tuple(findings),
+        detail,
+        started,
+        expected_targets=expected,
+        analyzed_targets=tuple(analyzed),
+        errors=errors,
+    )
 
 
 def _clean(findings: Sequence[Finding]) -> bool:
@@ -284,7 +313,37 @@ def _is_liveness(item: object, liveness: Path) -> bool:
     return check == "warden-liveness" or check.endswith(".warden-liveness")
 
 
-def _result_finding(item: Mapping[str, object]) -> Finding:
+def _rule_prefixes(rules: Sequence[Path]) -> tuple[str, ...]:
+    prefixes: list[str] = []
+    for rule in rules:
+        parts = [part for part in rule.resolve().parent.parts if part != os.sep]
+        prefix = ".".join(parts) + "."
+        if prefix not in prefixes:
+            prefixes.append(prefix)
+    return tuple(prefixes)
+
+
+def _normalize_rule_id(check_id: str, prefixes: Sequence[str]) -> str:
+    for prefix in prefixes:
+        if check_id.startswith(prefix):
+            return check_id[len(prefix) :]
+    return check_id
+
+
+def _relative_file(raw: str, workdir: Path) -> str:
+    if not raw:
+        return ""
+    try:
+        return Path(raw).resolve().relative_to(workdir.resolve()).as_posix()
+    except ValueError:
+        return raw
+
+
+def _result_finding(
+    item: Mapping[str, object],
+    workdir: Path,
+    prefixes: Sequence[str],
+) -> Finding:
     extra = item.get("extra")
     if not isinstance(extra, dict):
         extra = {}
@@ -297,9 +356,9 @@ def _result_finding(item: Mapping[str, object]) -> Finding:
     message = extra.get("message")
     return Finding(
         Source.SEMGREP,
-        check if isinstance(check, str) else "",
+        _normalize_rule_id(check, prefixes) if isinstance(check, str) else "",
         _severity(str(extra.get("severity") or "")),
-        file=path if isinstance(path, str) else "",
+        file=_relative_file(path, workdir) if isinstance(path, str) else "",
         line=line,
         excerpt=excerpt(message if isinstance(message, str) else ""),
     )
@@ -327,6 +386,10 @@ def _result(
     findings: tuple[Finding, ...],
     detail: str,
     started: float,
+    *,
+    expected_targets: tuple[str, ...] = (),
+    analyzed_targets: tuple[str, ...] = (),
+    errors: tuple[str, ...] = (),
 ) -> StageResult:
     return StageResult(
         "static",
@@ -334,4 +397,8 @@ def _result(
         findings,
         detail=detail,
         elapsed_ms=int((time.monotonic() - started) * 1000),
+        requested=True,
+        expected_targets=expected_targets,
+        analyzed_targets=analyzed_targets,
+        errors=errors,
     )

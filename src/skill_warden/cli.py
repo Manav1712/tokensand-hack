@@ -18,6 +18,7 @@ from skill_warden.approvals import ApprovalsError, ApprovalStore, new_approval
 from skill_warden.config import ConfigError, load_config, template
 from skill_warden.doctor import run_doctor
 from skill_warden.errors import NoSkillError
+from skill_warden.git_review import GitReviewError, diff_local_packages, review_git_repo
 from skill_warden.history import get_run, list_runs, verify
 from skill_warden.intake import discover
 from skill_warden.llm.anthropic import AnthropicClient
@@ -28,13 +29,19 @@ from skill_warden.models import Report, Severity
 from skill_warden.paths import config_file
 from skill_warden.pipeline import guarded_render, scan
 from skill_warden.redact import redact
+from skill_warden.reporting import (
+    render_review_json,
+    render_review_markdown,
+    render_review_text,
+    review_exit_code,
+)
 from skill_warden.static.rules import rules_sha256
 from skill_warden.static.semgrep import resolve_binary
 
 _EXIT = {"ALLOW": 0, "ASK": 10, "BLOCK": 20}
 _SECRET_PARTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")
 _SENT = ("canary_egress", "canary_argv", "canary_file", "canary_output")
-_USAGE = "usage: skill-warden {scan,init,doctor,history,show,approve,approvals} ..."
+_USAGE = "usage: skill-warden {scan,diff,review,init,doctor,history,show,approve,approvals} ..."
 Confirm = Callable[[str], bool]
 
 
@@ -54,7 +61,7 @@ def main(argv: Sequence[str] | None = None, *, confirm: Confirm | None = None) -
         if args.command == "init":
             return _init()
         if args.command == "doctor":
-            return run_doctor(_doctor_reader(args))
+            return run_doctor(_doctor_reader(args), docker=args.docker)
         if args.command == "history":
             return _history_command(args.limit, args.verify)
         if args.command == "show":
@@ -63,13 +70,23 @@ def main(argv: Sequence[str] | None = None, *, confirm: Confirm | None = None) -
             return _approve(args.run_id, args.reason, list(args.accept), confirm)
         if args.command == "approvals":
             return _approvals_command(args.approvals_command, getattr(args, "approval_id", ""))
+        if args.command == "diff":
+            return _diff_command(args)
+        if args.command == "review":
+            return _review_command(args)
         config = load_config(Path(args.config) if args.config else None)
         paths = _skill_paths(args.paths, config, installed=args.installed)
         reader = None if args.no_llm else build_reader(args.llm, args.llm_base_url, args.llm_key_env)
-        timeout: float | Literal["auto"] = "auto"
+        timeout: float | Literal["auto"] = (
+            "auto"
+            if config.scan.timeout_seconds == "auto"
+            else float(config.scan.timeout_seconds)
+        )
         if args.timeout:
             timeout = float(args.timeout)
         rules = [Path(item) for item in (*config.static.extra_configs, *args.rules)]
+        full = args.full or not config.scan.short_circuit
+        semgrep_path = Path(config.static.semgrep_path) if config.static.semgrep_path else None
     except _Usage as exc:
         message = redact(str(exc), _secrets())
         print(_USAGE, file=sys.stderr)
@@ -93,9 +110,14 @@ def main(argv: Sequence[str] | None = None, *, confirm: Confirm | None = None) -
             llm=reader,
             detonate=args.detonate,
             history=not args.no_history and config.scan.history,
-            full=args.full,
+            full=full,
             timeout=timeout,
             rules=rules,
+            max_files=config.intake.max_files,
+            max_total_bytes=config.intake.max_total_bytes,
+            max_file_bytes=config.intake.max_file_bytes,
+            static_timeout=config.static.timeout_seconds,
+            semgrep_path=semgrep_path,
         )
     except ApprovalsError as exc:
         print(f"skill-warden: {exc.message}", file=sys.stderr)
@@ -184,7 +206,72 @@ def _parser() -> _Parser:
     approvals.add_parser("list")
     revoke_command = approvals.add_parser("revoke")
     revoke_command.add_argument("approval_id")
+    diff_command = commands.add_parser("diff")
+    diff_command.add_argument("previous")
+    diff_command.add_argument("candidate")
+    diff_command.add_argument("--format", choices=("text", "markdown", "json"), default="text")
+    diff_command.add_argument("--no-static", action="store_true")
+    diff_command.add_argument("--fail-on", choices=("none", "incomplete", "review_required"), default="incomplete")
+    diff_command.add_argument("--out")
+    review_command = commands.add_parser("review")
+    review_command.add_argument("--base", required=True)
+    review_command.add_argument("--head", default="HEAD")
+    review_command.add_argument("--repo", default=".")
+    review_command.add_argument("--explicit-base", action="store_true")
+    review_command.add_argument("--working-tree", action="store_true")
+    review_command.add_argument("--format", choices=("text", "markdown", "json"), default="text")
+    review_command.add_argument("--no-static", action="store_true")
+    review_command.add_argument("--fail-on", choices=("none", "incomplete", "review_required"), default="incomplete")
+    review_command.add_argument("--out")
     return parser
+
+
+def _diff_command(args: argparse.Namespace) -> int:
+    previous = Path(args.previous)
+    candidate = Path(args.candidate)
+    if not previous.is_dir() or not candidate.is_dir():
+        raise _Usage("diff requires two existing skill directories")
+    summary = diff_local_packages(previous, candidate, run_static=not args.no_static)
+    return _emit_review(summary, args.format, args.fail_on, args.out)
+
+
+def _review_command(args: argparse.Namespace) -> int:
+    try:
+        summary = review_git_repo(
+            Path(args.repo),
+            base=args.base,
+            head=args.head,
+            use_merge_base=not args.explicit_base,
+            working_tree=args.working_tree,
+            run_static=not args.no_static,
+        )
+    except GitReviewError as exc:
+        print(f"skill-warden: {exc}", file=sys.stderr)
+        return 2
+    return _emit_review(summary, args.format, args.fail_on, args.out)
+
+
+def _emit_review(
+    summary: object,
+    fmt: str,
+    fail_on: Literal["none", "incomplete", "review_required"],
+    out: str | None,
+) -> int:
+    from skill_warden.git_review import ReviewSummary
+
+    assert isinstance(summary, ReviewSummary)
+    secrets = _secrets()
+    if fmt == "json":
+        rendered = render_review_json(summary, secrets=secrets)
+    elif fmt == "markdown":
+        rendered = render_review_markdown(summary, secrets=secrets)
+    else:
+        rendered = render_review_text(summary, secrets=secrets)
+    safe = guarded_render(rendered, secrets)
+    if out:
+        Path(out).write_text(safe, encoding="utf-8")
+    sys.stdout.write(safe)
+    return review_exit_code(summary, fail_on=fail_on)
 
 
 def _doctor_reader(args: argparse.Namespace) -> SkillReader | None:

@@ -14,7 +14,14 @@ from uuid import uuid4
 from skill_warden.approvals import ApprovalsError, ApprovalStore
 from skill_warden.errors import RedactionError
 from skill_warden.findings import build_rows
-from skill_warden.intake import LoadedSkill, load_skill, write_normalized
+from skill_warden.intake import (
+    MAX_FILE_BYTES,
+    MAX_FILES,
+    MAX_TOTAL_BYTES,
+    LoadedSkill,
+    load_skill,
+    write_normalized,
+)
 from skill_warden.llm.reader import ReaderResult
 from skill_warden.models import (
     Approval,
@@ -47,6 +54,11 @@ def scan_skill(
     timeout: float | Literal["auto"] = "auto",
     clock: Clock | None = None,
     rules: Sequence[Path] | None = None,
+    max_files: int = MAX_FILES,
+    max_total_bytes: int = MAX_TOTAL_BYTES,
+    max_file_bytes: int = MAX_FILE_BYTES,
+    static_timeout: float = _STAGE_LIMIT,
+    semgrep_path: Path | None = None,
 ) -> Report:
     content_sha256: str | None = None
     secrets: list[str] = []
@@ -59,6 +71,11 @@ def scan_skill(
             timeout=timeout,
             clock=time.monotonic if clock is None else clock,
             rules=() if rules is None else rules,
+            max_files=max_files,
+            max_total_bytes=max_total_bytes,
+            max_file_bytes=max_file_bytes,
+            static_timeout=static_timeout,
+            semgrep_path=semgrep_path,
         )
     except ApprovalsError:
         raise
@@ -79,6 +96,11 @@ def scan(
     timeout: float | Literal["auto"] = "auto",
     clock: Clock | None = None,
     rules: Sequence[Path] | None = None,
+    max_files: int = MAX_FILES,
+    max_total_bytes: int = MAX_TOTAL_BYTES,
+    max_file_bytes: int = MAX_FILE_BYTES,
+    static_timeout: float = _STAGE_LIMIT,
+    semgrep_path: Path | None = None,
 ) -> tuple[Report, ...]:
     return tuple(
         scan_skill(
@@ -90,6 +112,11 @@ def scan(
             timeout=timeout,
             clock=clock,
             rules=rules,
+            max_files=max_files,
+            max_total_bytes=max_total_bytes,
+            max_file_bytes=max_file_bytes,
+            static_timeout=static_timeout,
+            semgrep_path=semgrep_path,
         )
         for path in paths
     )
@@ -131,6 +158,11 @@ def _scan_skill(
     timeout: float | Literal["auto"],
     clock: Clock,
     rules: Sequence[Path],
+    max_files: int,
+    max_total_bytes: int,
+    max_file_bytes: int,
+    static_timeout: float,
+    semgrep_path: Path | None,
 ) -> tuple[Report, str | None, list[str]]:
     started = clock()
     deadline = started + (_auto_limit(llm is not None, detonate) if timeout == "auto" else timeout)
@@ -143,7 +175,12 @@ def _scan_skill(
     if _expired(clock, deadline):
         timed_out, _unused = _timeout_report(path, findings, coverage, timings, started, clock)
         return timed_out, _unused, secrets
-    loaded = load_skill(Path(path))
+    loaded = load_skill(
+        Path(path),
+        max_files=max_files,
+        max_total_bytes=max_total_bytes,
+        max_file_bytes=max_file_bytes,
+    )
     timings.append(("intake", _elapsed(intake_started, clock)))
     findings.extend(loaded.findings)
     approval = _approval_for(loaded.record.content_sha256)
@@ -155,13 +192,22 @@ def _scan_skill(
             norm_started = clock()
             findings.extend(write_normalized(loaded.record.path, loaded.record.files, work))
             timings.append(("normalize", _elapsed(norm_started, clock)))
-        static_result = _static(loaded, work, deadline, clock, skip=blocked, rules=rules)
+        static_result = _static(
+            loaded,
+            work,
+            deadline,
+            clock,
+            skip=blocked,
+            rules=rules,
+            static_timeout=static_timeout,
+            semgrep_path=semgrep_path,
+        )
         coverage.append(static_result)
         findings.extend(static_result.findings)
         timings.append(("static", static_result.elapsed_ms))
         reader_skip = blocked or (not opened and _stop(findings)) or llm is None
         if llm is None:
-            coverage.append(_skipped("reader"))
+            coverage.append(_skipped("reader", requested=False))
         else:
             reader_result = _reader(llm, loaded, work, deadline, clock, skip=reader_skip)
             coverage.append(reader_result)
@@ -169,7 +215,7 @@ def _scan_skill(
             timings.append(("reader", reader_result.elapsed_ms))
         detonate_skip = not detonate or (not opened and _stop(findings))
         if not detonate:
-            coverage.append(_skipped("detonation"))
+            coverage.append(_skipped("detonation", requested=False))
         else:
             detonate_result, nonce = _detonate(
                 loaded,
@@ -194,6 +240,7 @@ def _scan_skill(
         tuple(redacted),
         loaded.record.content_sha256,
         loaded.record.hash_version,
+        stage_results=tuple(coverage),
     )
     verdict = decide(outcome, approval)
     report = Report(
@@ -215,22 +262,50 @@ def _static(
     *,
     skip: bool,
     rules: Sequence[Path],
+    static_timeout: float,
+    semgrep_path: Path | None,
 ) -> StageResult:
     if skip or _expired(clock, deadline):
         return _skipped("static") if skip else _timed_out("static")
     started = clock()
+    unsupported = tuple(
+        entry.relpath for entry in loaded.record.files if entry.kind != "text"
+    )
     try:
         targets = [
             work / entry.relpath
             for entry in loaded.record.files
             if entry.kind == "text" and (work / entry.relpath).is_file()
         ]
-        result = static_scan(targets, [*bundled_configs(), *rules], work)
+        kwargs: dict[str, object] = {}
+        if semgrep_path is not None:
+            kwargs["configured"] = semgrep_path
+        if static_timeout != _STAGE_LIMIT:
+            kwargs["timeout"] = static_timeout
+        result = static_scan(targets, [*bundled_configs(), *rules], work, **kwargs)  # type: ignore[arg-type]
+        if unsupported:
+            result = StageResult(
+                result.stage,
+                result.status,
+                result.findings,
+                detail=result.detail,
+                elapsed_ms=result.elapsed_ms,
+                secrets=result.secrets,
+                requested=result.requested,
+                expected_targets=result.expected_targets,
+                analyzed_targets=result.analyzed_targets,
+                unsupported_targets=unsupported,
+                errors=result.errors,
+            )
     except Exception:  # noqa: BLE001
         result = StageResult(
             "static",
             "failed",
             (_finding(Source.SEMGREP, "semgrep_failed", Severity.ERROR),),
+            detail="semgrep_failed",
+            requested=True,
+            unsupported_targets=unsupported,
+            errors=("semgrep_failed",),
         )
     return _with_elapsed(result, started, clock)
 
@@ -387,12 +462,19 @@ def _elapsed(started: float, clock: Clock) -> int:
     return max(0, int((clock() - started) * 1000))
 
 
-def _skipped(stage: Stage) -> StageResult:
-    return StageResult(stage, "skipped", ())
+def _skipped(stage: Stage, *, requested: bool = True) -> StageResult:
+    return StageResult(stage, "skipped", (), requested=requested)
 
 
 def _timed_out(stage: Stage) -> StageResult:
-    return StageResult(stage, "timeout", (_finding(Source.SEMGREP, "timeout", Severity.ERROR),))
+    return StageResult(
+        stage,
+        "timeout",
+        (_finding(Source.SEMGREP, "timeout", Severity.ERROR),),
+        detail="timeout",
+        requested=True,
+        errors=("timeout",),
+    )
 
 
 def _with_elapsed(result: StageResult, started: float, clock: Clock) -> StageResult:
@@ -403,6 +485,11 @@ def _with_elapsed(result: StageResult, started: float, clock: Clock) -> StageRes
         detail=result.detail,
         elapsed_ms=_elapsed(started, clock),
         secrets=result.secrets,
+        requested=result.requested,
+        expected_targets=result.expected_targets,
+        analyzed_targets=result.analyzed_targets,
+        unsupported_targets=result.unsupported_targets,
+        errors=result.errors,
     )
 
 

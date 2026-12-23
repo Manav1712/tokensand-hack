@@ -70,10 +70,9 @@ def test_reader_decision_key_is_reader_error() -> None:
     assert (report.verdict.decision, report.verdict.reason) == ("BLOCK", "reader_error")
 
 
-def test_detonate_runs_or_fails_closed() -> None:
+def test_detonate_is_unavailable_and_blocks() -> None:
     report = scan_skill(CLEAN, detonate=True, history=False)
 
-    if any(item.rule_id == "jail.ok" for item in report.findings):
-        assert report.verdict.decision == "ALLOW"
-        return
     assert (report.verdict.decision, report.verdict.reason) == ("BLOCK", "tool_error")
+    assert report.verdict.detail == "detonation_unavailable"
+    assert not any(item.rule_id == "jail.ok" for item in report.findings)

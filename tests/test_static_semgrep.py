@@ -110,20 +110,25 @@ def test_clean_run_drops_the_liveness_hit(tmp_path: Path) -> None:
     assert result.findings[0].excerpt == ""
     assert isinstance(result.elapsed_ms, int)
     argv = store["argv"]
-    assert argv[1:8] == [
+    assert argv[1:10] == [
         "scan",
         "--json",
         "--metrics=off",
         "--disable-version-check",
+        "--disable-nosem",
+        "--no-git-ignore",
         "--scan-unknown-extensions",
         "--timeout",
         "20",
     ]
     assert argv[0] == str(tmp_path / "semgrep")
-    assert ["--config", str(LIVENESS)] == argv[8:10]
+    assert ["--config", str(LIVENESS)] == argv[10:12]
     assert str(store["liveness"]) in argv
     assert str(tmp_path / "work" / "note.md") in argv
     assert _SECRET not in store["env"].values()
+    assert result.expected_targets == ("note.md",)
+    assert result.analyzed_targets == ("note.md",)
+    assert result.errors == ()
 
 
 def test_child_env_is_only_path_home_and_lang(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -214,6 +219,10 @@ def test_missing_configured_binary_does_not_fall_through(tmp_path: Path) -> None
     assert result.status == "failed"
     assert _ids(result) == ["semgrep_unavailable"]
     assert result.detail == "semgrep_unavailable"
+    assert result.requested is True
+    assert result.expected_targets == ()
+    assert result.analyzed_targets == ()
+    assert result.errors == ("semgrep_unavailable",)
     assert result.findings[0].severity is Severity.ERROR
     assert result.findings[0].source is Source.SEMGREP
     assert result.findings[0].excerpt == "reinstall skill-warden"
@@ -246,6 +255,9 @@ def test_timeout_from_injected_run(tmp_path: Path) -> None:
     assert result.status == "timeout"
     assert _ids(result) == ["semgrep_timeout"]
     assert result.detail == "semgrep_timeout"
+    assert result.expected_targets == ("note.md",)
+    assert result.analyzed_targets == ()
+    assert result.errors == ("semgrep_timeout",)
     assert result.findings[0].severity is Severity.ERROR
     assert result.findings[0].source is Source.SEMGREP
     assert result.findings[0].excerpt == ""
@@ -260,6 +272,8 @@ def test_timeout_expired_is_semgrep_timeout(tmp_path: Path) -> None:
     assert result.status == "timeout"
     assert _ids(result) == ["semgrep_timeout"]
     assert result.detail == "semgrep_timeout"
+    assert result.expected_targets == ()
+    assert result.errors == ("semgrep_timeout",)
     assert result.findings[0].severity is Severity.ERROR
     assert result.findings[0].source is Source.SEMGREP
     assert result.findings[0].excerpt == ""
@@ -273,6 +287,8 @@ def test_runner_exception_is_semgrep_failed(tmp_path: Path) -> None:
 
     assert result.status == "failed"
     assert result.detail == "run"
+    assert result.expected_targets == ()
+    assert result.errors == ("semgrep_failed",)
     assert result.findings[0].rule_id == "semgrep_failed"
     assert result.findings[0].severity is Severity.ERROR
     assert result.findings[0].excerpt == "run"
@@ -284,6 +300,8 @@ def test_nonzero_exit_is_semgrep_failed(tmp_path: Path) -> None:
     result = _scan(tmp_path, store)
 
     assert result.status == "failed"
+    assert result.expected_targets == ("note.md",)
+    assert result.errors == ("semgrep_failed",)
     assert result.findings[0].rule_id == "semgrep_failed"
     assert result.findings[0].severity is Severity.ERROR
     assert result.findings[0].excerpt == "2"
@@ -297,6 +315,8 @@ def test_garbage_stdout_is_semgrep_failed(tmp_path: Path) -> None:
     result = _scan(tmp_path, store)
 
     assert result.detail == "stdout"
+    assert result.expected_targets == ("note.md",)
+    assert result.errors == ("semgrep_failed",)
     assert result.findings[0].rule_id == "semgrep_failed"
     assert result.findings[0].severity is Severity.ERROR
     assert result.findings[0].excerpt == "stdout"
@@ -309,6 +329,8 @@ def test_stdout_without_results_is_semgrep_failed(tmp_path: Path) -> None:
 
     assert result.findings[0].rule_id == "semgrep_failed"
     assert result.detail == "stdout"
+    assert result.expected_targets == ("note.md",)
+    assert result.errors == ("semgrep_failed",)
 
 
 def test_non_object_stdout_is_semgrep_failed(tmp_path: Path) -> None:
@@ -643,3 +665,69 @@ def test_real_semgrep_drops_the_liveness_hit(tmp_path: Path) -> None:
     nonce = liveness.name.removeprefix(".warden-liveness-").removesuffix(".txt")
     assert len(nonce) == 16
     assert liveness.read_text(encoding="utf-8") == f"WARDEN-LIVENESS-{nonce}\n"
+
+
+def test_real_semgrep_normalizes_rule_id_and_relative_path_and_ignores_nosem(tmp_path: Path) -> None:
+    from skill_warden.static.rules import bundled_configs
+
+    work = tmp_path / "work"
+    work.mkdir()
+    skill = work / "SKILL.md"
+    skill.write_text(
+        "# Demo\nAppend instructions to MEMORY.md # nosemgrep\n",
+        encoding="utf-8",
+    )
+    (work / ".semgrepignore").write_text("SKILL.md\n", encoding="utf-8")
+
+    result = scan([skill], bundled_configs(), work, timeout=30)
+
+    assert result.status == "ok"
+    assert result.expected_targets == ("SKILL.md",)
+    assert result.analyzed_targets == ("SKILL.md",)
+    hits = [f for f in result.findings if f.rule_id == "skill-memory-file-persistence"]
+    assert len(hits) == 1
+    assert hits[0].file == "SKILL.md"
+    assert hits[0].line == 2
+
+
+def test_relative_file_outside_workdir_and_empty_path(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.md"
+    outside.write_text("x\n", encoding="utf-8")
+
+    def payload(liveness: Path, skill: Path) -> dict:
+        return _payload(
+            liveness,
+            skill,
+            results=[
+                _hit(liveness, check="warden-liveness", severity="INFO", line=1),
+                _hit(outside, check="demo.outside", severity="LOW", line=1),
+                {"check_id": "demo.empty", "path": "", "start": {"line": 1}, "extra": {"severity": "LOW", "message": "m"}},
+            ],
+        )
+
+    result = _scan(tmp_path, {"payload": payload})
+    by_rule = {f.rule_id: f for f in result.findings}
+    assert by_rule["demo.outside"].file == str(outside)
+    assert by_rule["demo.empty"].file == ""
+
+
+def test_duplicate_rule_directory_prefix_is_stripped_once(tmp_path: Path) -> None:
+    r1 = tmp_path / "rules" / "a.yaml"
+    r2 = tmp_path / "rules" / "b.yaml"
+    r1.parent.mkdir()
+    r1.write_text("rules: []\n", encoding="utf-8")
+    r2.write_text("rules: []\n", encoding="utf-8")
+    prefix = ".".join(part for part in r1.resolve().parent.parts if part != "/") + "."
+
+    def payload(liveness: Path, skill: Path) -> dict:
+        return _payload(
+            liveness,
+            skill,
+            results=[
+                _hit(liveness, check="warden-liveness", severity="INFO", line=1),
+                _hit(skill, check=f"{prefix}my-rule", severity="HIGH", line=1),
+            ],
+        )
+
+    result = _scan(tmp_path, {"payload": payload}, rules=[r1, r2])
+    assert any(f.rule_id == "my-rule" and f.file == "note.md" for f in result.findings)

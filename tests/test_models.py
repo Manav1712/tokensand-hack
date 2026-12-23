@@ -205,13 +205,18 @@ def test_skill_record_rejects_a_non_file(tmp_path: Path):
 
 
 def test_stage_result_accepts_every_status():
-    for status in ("ok", "failed", "timeout", "skipped"):
+    for status in ("ok", "complete", "failed", "timeout", "skipped", "unsupported", "partial"):
         result = StageResult("static", status, ())
         assert result.status == status
         assert result.stage == "static"
         assert result.detail == ""
         assert result.elapsed_ms == 0
         assert result.secrets == ()
+        assert result.requested is True
+        assert result.expected_targets == ()
+        assert result.analyzed_targets == ()
+        assert result.unsupported_targets == ()
+        assert result.errors == ()
 
 
 def test_stage_result_rejects_a_bad_stage_or_status():

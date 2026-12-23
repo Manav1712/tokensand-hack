@@ -12,7 +12,7 @@ from skill_warden.pipeline import scan_skill
 from skill_warden.static.semgrep import resolve_binary
 
 
-def run_doctor(reader: object | None = None) -> int:
+def run_doctor(reader: object | None = None, *, docker: bool = False) -> int:
     problems: list[str] = []
     binary = resolve_binary(None, Path(sys.executable), shutil.which)
     if binary is None:
@@ -45,6 +45,8 @@ def run_doctor(reader: object | None = None) -> int:
         reviewed = scan_skill(_selftest("clean"), llm=reader, history=False)
         if reviewed.verdict.reason == "reader_error":
             problems.append("reader")
+    if docker:
+        problems.append("docker detonation is deferred and unavailable in this release")
     if problems:
         for problem in problems:
             print(f"doctor: {problem}", file=sys.stderr)

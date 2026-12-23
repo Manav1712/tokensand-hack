@@ -93,3 +93,21 @@ def test_doctor_reports_selftest_and_reader_failures(
     monkeypatch.setattr("skill_warden.doctor.scan_skill", reviewed)
     assert run_doctor(Reader()) == 1
     assert "reader" in capsys.readouterr().err
+
+
+def test_doctor_docker_reports_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from skill_warden.cli import main
+
+    monkeypatch.setattr(
+        "skill_warden.doctor.resolve_binary",
+        lambda *_args, **_kwargs: Path("/usr/bin/semgrep"),
+    )
+    monkeypatch.setattr("skill_warden.doctor.scan_skill", _allow)
+
+    assert main(["doctor", "--docker"]) == 1
+    err = capsys.readouterr().err
+    assert "docker detonation" in err
+    assert "doctor: ok" not in err
