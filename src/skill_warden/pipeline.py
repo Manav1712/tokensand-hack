@@ -1,4 +1,4 @@
-"""Scan a skill through intake, static, an optional reader, and optional detonation."""
+"""Scan a skill through intake, static, an optional reader, and deferred detonation."""
 
 from __future__ import annotations
 

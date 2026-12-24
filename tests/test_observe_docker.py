@@ -10,7 +10,7 @@ pytestmark = pytest.mark.docker
 _IMAGE = "skill-warden-observe:step16"
 _DIFF_NAME = "skill-warden-observe-diff"
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_OBSERVE_CONTEXT = _REPO_ROOT / "docker" / "observe"
+_OBSERVE_CONTEXT = _REPO_ROOT / "src" / "skill_warden" / "docker" / "observe"
 _STRACE_ARGV = [
     "docker",
     "run",
