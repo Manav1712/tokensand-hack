@@ -1,0 +1,23 @@
+---
+title: "Reviewing Git changes"
+description: "Compare skills between Git revisions without executing repository scripts."
+---
+
+```bash
+skill-warden review --base origin/main
+```
+
+`review` resolves revisions, reads skill trees with Git plumbing, and runs the same comparison pipeline as `diff`.
+
+Defaults:
+
+- `--head HEAD`
+- `--repo .`
+- merge-base comparison against `--base`
+
+Other modes:
+
+- `--explicit-base` compares against `--base` directly
+- `--working-tree` compares `--base` to uncommitted files
+
+`review` does not initialize submodules, run checkout filters, or execute skill scripts. Unsupported submodule or lockfile-only changes are reported as unsupported rather than fetched.

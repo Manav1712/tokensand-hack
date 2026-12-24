@@ -1,0 +1,19 @@
+---
+title: "Configuration options"
+description: "User config keys accepted by Skill Warden."
+---
+
+`skill-warden init` writes the user config. A project file is read only when passed as `--config`. Skill directories are never searched for config.
+
+| Table | Keys | Notes |
+| --- | --- | --- |
+| `[scan]` | `timeout_seconds`, `short_circuit`, `history`, `max_model_calls` | Used by `scan` |
+| `[intake]` | `max_files`, `max_total_bytes`, `max_file_bytes` | Used by `scan` |
+| `[static]` | `extra_configs`, `timeout_seconds`, `semgrep_path` | Used by `scan` |
+| `[llm]` | `provider`, `model`, `base_url`, `api_key_env`, and related request limits | Used only when a reader is requested |
+| `[discovery]` | `roots` | Used by `scan --installed` |
+| `[detonation]` | time, memory, and capture limits | Accepted and unused while detonation is deferred |
+
+Unknown keys are rejected. The config file never stores an API key; `api_key_env` names an environment variable.
+
+`diff` and `review` currently use built-in defaults and do not read this file.

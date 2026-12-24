@@ -1,0 +1,20 @@
+---
+title: "Using approvals"
+description: "Accept findings for one exact skill content hash."
+---
+
+Approvals apply to `scan` history. They are bound to content hash v2. Any byte change invalidates the approval.
+
+```bash
+skill-warden scan PATH
+skill-warden history
+skill-warden approve RUN_ID --reason "reviewed locally"
+skill-warden approvals list
+skill-warden approvals revoke APPROVAL_ID
+```
+
+Error findings cannot be approved. Some canary findings need an explicit `--accept` value.
+
+Approvals cannot override incomplete analysis or deferred detonation.
+
+`diff` and `review` compare packages. They do not currently load the user approval store.

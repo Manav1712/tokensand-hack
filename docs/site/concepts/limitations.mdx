@@ -1,0 +1,15 @@
+---
+title: "Known limitations"
+description: "What this developer preview does not do."
+---
+
+- Static analysis only. Skills are not executed, and runtime agent behavior is not observed.
+- Docker detonation is deferred. `--detonate` and `doctor --docker` fail closed.
+- A clean report is not a proof of safety.
+- Instruction extraction currently targets English phrasing for a limited set of actions.
+- Dynamic paths such as `scripts/${TARGET}.sh` are reported as dynamic rather than resolved.
+- Submodule or lockfile-only changes are reported as unsupported.
+- Optional LLM review is non-deterministic and never grants approvals.
+- `pip install skill-warden` installs an unrelated project.
+
+See `docs/limitations.md` in the repository.

@@ -1,0 +1,32 @@
+---
+title: "Exit codes"
+description: "Exit codes for scan, review, and diagnostic commands."
+---
+
+## scan
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Worst verdict is ALLOW |
+| 10 | Worst verdict is ASK |
+| 20 | Worst verdict is BLOCK |
+| 2 | Usage or configuration error |
+
+## diff and review
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Analysis completed; `--fail-on` did not request a stricter failure |
+| 10 | `--fail-on review_required` and at least one skill needs review, or an unsupported change was reported |
+| 20 | Analysis incomplete |
+| 2 | Usage error, missing directories, or Git resolution failure |
+
+Default `--fail-on` is `incomplete`. Review-required findings do not change the exit code unless you pass `--fail-on review_required`.
+
+## Other commands
+
+| Command | 0 | Other |
+| --- | --- | --- |
+| `doctor` | checks passed | 1 if a check failed, including `doctor --docker` |
+| `history --verify` | chain ok | 1 if the chain does not match |
+| `approve`, `show`, `approvals revoke` | success | 2 if the run or approval is missing or refused |

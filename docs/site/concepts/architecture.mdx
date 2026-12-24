@@ -1,0 +1,20 @@
+---
+title: "Architecture overview"
+description: "How scan, diff, and review share one analysis pipeline."
+---
+
+The supported path is:
+
+1. Resolve CLI input and user config
+2. Build an immutable package snapshot from a directory or Git tree
+3. Run static analysis
+4. Extract evidence, capabilities, references, and English instruction safeguards
+5. Compare versions when `diff` or `review` is used
+6. Apply policy for `scan`
+7. Render terminal, Markdown, or JSON
+
+Git and filesystem adapters both produce the same snapshot type, so local `diff` and Git `review` share the comparison engine.
+
+Only `policy.py` constructs a scan `Verdict`. Review reports are advisory and use separate exit codes.
+
+The authoritative engineering description is `docs/architecture.md` in the repository.

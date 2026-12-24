@@ -124,4 +124,4 @@ See `docs/threat-model.md`, `docs/limitations.md`, and `docs/evaluation.md` for 
 
 ## Contributing
 
-See `CONTRIBUTING.md` for local checks (`python scripts/ci.py pr`), coding guidelines, and how to add rules or evaluation cases. See `SECURITY.md` for reporting security issues.
+See `CONTRIBUTING.md` for local checks (`python scripts/ci.py pr`), coding guidelines, and how to add rules or evaluation cases. See `SECURITY.md` for reporting security issues. The MIT license is in `LICENSE`. Documentation source for the Mintlify site lives in `docs/site/`.

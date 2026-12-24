@@ -1,0 +1,19 @@
+---
+title: "Supported environments"
+description: "Python, Git, and optional tools used by Skill Warden."
+---
+
+| Requirement | Support |
+| --- | --- |
+| Python | 3.11 or newer |
+| Git | Required for `review` |
+| Semgrep | Installed as a package dependency |
+| Docker | Not required. Detonation is deferred |
+| LLM API key | Not required for default commands |
+| Operating system | Developed and tested on Linux. Other POSIX environments may work; Windows is not a documented target |
+
+CI currently runs on Ubuntu with Python 3.12.
+
+Optional extras:
+
+- `anthropic` installs the Anthropic client for `--llm anthropic:MODEL`

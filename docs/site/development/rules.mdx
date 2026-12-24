@@ -1,0 +1,17 @@
+---
+title: "Adding and maintaining review rules"
+description: "Ship Semgrep rules with positive and negative fixtures."
+---
+
+Bundled rules live in `src/skill_warden/rules/`. Rule fixtures live in `fixtures/rules/`.
+
+A rule change needs:
+
+- a stable rule identifier
+- a positive fixture
+- a negative fixture
+- tests that fail if the rule stops matching or starts matching the negative case
+
+Instruction-safeguard changes also need directionality tests.
+
+Do not add a rule that executes skill code or trusts `# nosemgrep` comments inside a skill.

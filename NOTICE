@@ -1,0 +1,22 @@
+Skill Warden
+Copyright (c) 2026 Skill Warden contributors
+
+This product includes third-party skill fixtures used only as inert test data.
+
+## Apache License 2.0
+
+The following directories contain snapshots from https://github.com/anthropics/skills
+at commit c82f95bc9d46711013adb11f692bcd915f559ce0:
+
+- fixtures/benign/theme-factory
+- fixtures/benign/skill-creator
+- fixtures/benign/template-skill
+
+Those snapshots remain under the Apache License, Version 2.0. See
+fixtures/benign/theme-factory/LICENSE.txt, fixtures/benign/skill-creator/LICENSE.txt,
+and fixtures/benign/LICENSES.
+
+## CC0-1.0
+
+The lookalike skills under fixtures/benign/lookalikes were written for this
+repository and are marked CC0-1.0 in fixtures/benign/LICENSES.

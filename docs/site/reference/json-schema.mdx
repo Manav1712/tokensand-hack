@@ -1,0 +1,28 @@
+---
+title: "JSON report schema"
+description: "Machine-readable scan and review envelopes."
+---
+
+## Scan: `skill-warden/scan@1`
+
+`skill-warden scan --format json` prints:
+
+- `schema`
+- `tool.name`, `tool.version`, `tool.semgrep`, `tool.rules_sha256`
+- `summary.skills`, `summary.worst`, `summary.counts`
+- `reports[]` with `run_id`, `skill`, `coverage`, `verdict`, `findings`, and `timings_ms`
+
+`--out` always writes this JSON envelope, even when stdout uses `--format text`.
+
+## Review: `skill-warden/review@1`
+
+`skill-warden diff --format json` and `skill-warden review --format json` print:
+
+- `schema`
+- `tool.name`, `tool.version`, `tool.rules_sha256`
+- `comparison.mode`, refs, and commits
+- `summary` counts, `review_required`, `analysis_complete`, and `unsupported_changes`
+- `skills[]` with status, instruction changes, file diffs, capabilities, findings, and references
+- `coverage.static`, `coverage.semantic`, `coverage.runtime`, and notes
+
+Untrusted strings are sanitized before they are written.
