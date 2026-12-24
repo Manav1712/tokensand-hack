@@ -52,4 +52,4 @@ Packaging smoke tests are marked `packaging` and are not part of the default pyt
 
 - Import package: `skill_warden`.
 - CLI command: `skill-warden`.
-- The PyPI name `skill-warden` is taken by an unrelated project. Do not publish this repository under that name. See `docs/open-source-readiness.md`.
+- The PyPI name `skill-warden` is taken by an unrelated project. Do not publish this repository under that name. See `docs/packaging.md`.

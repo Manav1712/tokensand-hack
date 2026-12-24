@@ -94,6 +94,59 @@ def test_installed_wheel_scan_finds_memory_rule(
     assert any(str(rule_id).endswith("skill-memory-file-persistence") for rule_id in rule_ids)
 
 
+def test_wheel_contains_rules_selftest_and_schema(installed_python: Path):
+    listed = subprocess.run(
+        [
+            str(installed_python),
+            "-P",
+            "-c",
+            (
+                "from importlib.resources import files; root = files('skill_warden');"
+                "print((root / 'rules' / 'memory.yaml').is_file());"
+                "print((root / 'selftest' / 'clean' / 'SKILL.md').is_file());"
+                "print((root / 'schema' / 'history.sql').is_file())"
+            ),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert listed.returncode == 0, listed.stderr
+    assert listed.stdout.splitlines() == ["True", "True", "True"]
+
+
+def test_installed_cli_help_version_and_doctor(installed_python: Path, tmp_path: Path):
+    env = _installed_env(installed_python, tmp_path / "home")
+    cli = installed_python.parent / "skill-warden"
+    version = subprocess.run(
+        [str(cli), "--version"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    help_text = subprocess.run(
+        [str(cli), "--help"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    doctor = subprocess.run(
+        [str(cli), "doctor"],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert version.returncode == 0, version.stderr
+    assert version.stdout.strip() == "skill-warden 0.1.0"
+    assert help_text.returncode == 0, help_text.stderr
+    assert "review" in help_text.stdout
+    assert doctor.returncode == 0, doctor.stderr
+    assert "doctor: ok" in doctor.stderr
+
+
 def test_installed_cli_scans_copied_fixture(installed_python: Path, tmp_path: Path):
     outside = tmp_path / "outside"
     copied = outside / "memory-poison"

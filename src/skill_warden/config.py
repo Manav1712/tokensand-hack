@@ -359,6 +359,8 @@ timeout_seconds = 60
 # max_input_chars = 60000
 # timeout_seconds = 120
 
+# Deferred. These keys are accepted for the historical detonation design and are unused
+# while --detonate fails closed.
 [detonation]
 install_command_seconds = 120
 script_seconds = 30

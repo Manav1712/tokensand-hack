@@ -41,7 +41,18 @@ from skill_warden.static.semgrep import resolve_binary
 _EXIT = {"ALLOW": 0, "ASK": 10, "BLOCK": 20}
 _SECRET_PARTS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")
 _SENT = ("canary_egress", "canary_argv", "canary_file", "canary_output")
-_USAGE = "usage: skill-warden {scan,diff,review,init,doctor,history,show,approve,approvals} ..."
+_USAGE = (
+    "usage: skill-warden {scan,diff,review,init,doctor,history,show,approve,approvals} ..."
+)
+_EPILOG = """\
+Exit codes:
+  scan: 0 ALLOW, 10 ASK, 20 BLOCK, 2 usage or configuration error
+  diff/review: 0 complete, 10 review required when --fail-on review_required, 20 incomplete analysis, 2 usage error
+  doctor/history --verify: 0 ok, 1 check failed
+
+Defaults: scan, diff, and review stay offline unless --llm is passed. --detonate is deferred and fails closed.
+PyPI name skill-warden currently belongs to an unrelated project. Install this repository from source until a distribution name is chosen.
+"""
 Confirm = Callable[[str], bool]
 
 
@@ -55,9 +66,13 @@ class _Parser(argparse.ArgumentParser):
 
 
 def main(argv: Sequence[str] | None = None, *, confirm: Confirm | None = None) -> int:
+    args_list = list(sys.argv[1:] if argv is None else argv)
+    if args_list in (["--version"], ["-V"]):
+        print(f"skill-warden {__version__}")
+        return 0
     parser = _parser()
     try:
-        args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
+        args = parser.parse_args(args_list)
         if args.command == "init":
             return _init()
         if args.command == "doctor":
@@ -93,10 +108,13 @@ def main(argv: Sequence[str] | None = None, *, confirm: Confirm | None = None) -
         print(f"skill-warden: {message}", file=sys.stderr)
         return 2
     except ConfigError as exc:
-        print(f"skill-warden: unknown or invalid config key {exc.key_path}", file=sys.stderr)
+        if exc.key_path == "config":
+            print("skill-warden: could not read or parse the config file", file=sys.stderr)
+        else:
+            print(f"skill-warden: unknown or invalid config key {exc.key_path}", file=sys.stderr)
         return 2
     except ValueError:
-        print("skill-warden: timeout must be a number", file=sys.stderr)
+        print("skill-warden: --timeout must be a number of seconds", file=sys.stderr)
         return 2
     except ApprovalsError as exc:
         print(f"skill-warden: {exc.message}", file=sys.stderr)
@@ -167,62 +185,87 @@ def build_reader(llm: str | None, base_url: str | None, key_env: str | None) -> 
 
 
 def _parser() -> _Parser:
-    parser = _Parser(prog="skill-warden")
+    parser = _Parser(
+        prog="skill-warden",
+        description="Review changes to AI agent skills.",
+        epilog=_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--version", action="store_true", help="print the installed version and exit")
     commands = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
-    scan_command = commands.add_parser("scan")
-    scan_command.add_argument("paths", nargs="*")
-    scan_command.add_argument("--llm")
-    scan_command.add_argument("--no-llm", action="store_true")
-    scan_command.add_argument("--llm-base-url")
-    scan_command.add_argument("--llm-key-env")
-    scan_command.add_argument("--detonate", action="store_true")
-    scan_command.add_argument("--full", action="store_true")
-    scan_command.add_argument("--yes", action="store_true")
-    scan_command.add_argument("--installed", action="store_true")
-    scan_command.add_argument("--config")
-    scan_command.add_argument("--rules", action="append", default=[])
-    scan_command.add_argument("--out")
-    scan_command.add_argument("--timeout")
-    scan_command.add_argument("--format", choices=("text", "json"), default="text")
-    scan_command.add_argument("--no-history", action="store_true")
-    init_command = commands.add_parser("init")
-    del init_command
-    doctor_command = commands.add_parser("doctor")
-    doctor_command.add_argument("--llm", nargs="?", const="__flag__")
-    doctor_command.add_argument("--llm-base-url")
-    doctor_command.add_argument("--llm-key-env")
-    doctor_command.add_argument("--docker", action="store_true")
-    history_command = commands.add_parser("history")
-    history_command.add_argument("--limit", type=int, default=20)
-    history_command.add_argument("--verify", action="store_true")
-    show_command = commands.add_parser("show")
-    show_command.add_argument("run_id")
-    approve_command = commands.add_parser("approve")
-    approve_command.add_argument("run_id")
-    approve_command.add_argument("--reason", required=True)
-    approve_command.add_argument("--accept", action="append", default=[])
-    approvals_command = commands.add_parser("approvals")
+    scan_command = commands.add_parser(
+        "scan",
+        help="scan one or more skill directories",
+        description="Scan skill directories with offline static analysis. LLM review stays off unless --llm is passed.",
+    )
+    scan_command.add_argument("paths", nargs="*", help="skill directories or SKILL.md files")
+    scan_command.add_argument("--llm", metavar="PROVIDER:MODEL", help="optional tool-free reader, for example ollama:qwen2.5:7b")
+    scan_command.add_argument("--no-llm", action="store_true", help="keep the reader off; this is already the default unless --llm is passed")
+    scan_command.add_argument("--llm-base-url", help="override the provider base URL")
+    scan_command.add_argument("--llm-key-env", help="environment variable that holds the API key")
+    scan_command.add_argument("--detonate", action="store_true", help="request deferred Docker detonation; currently fails closed")
+    scan_command.add_argument("--full", action="store_true", help="continue later stages after a blocking static finding")
+    scan_command.add_argument("--yes", action="store_true", help="skip the model-call confirmation prompt")
+    scan_command.add_argument("--installed", action="store_true", help="also scan skills under config discovery.roots")
+    scan_command.add_argument("--config", metavar="PATH", help="read this config file instead of the user config")
+    scan_command.add_argument("--rules", action="append", default=[], metavar="PATH", help="additional Semgrep config; may be repeated")
+    scan_command.add_argument("--out", metavar="PATH", help="write the JSON scan report to this file")
+    scan_command.add_argument("--timeout", metavar="SECONDS", help="override scan.timeout_seconds")
+    scan_command.add_argument("--format", choices=("text", "json"), default="text", help="stdout format (default: text)")
+    scan_command.add_argument("--no-history", action="store_true", help="do not append this scan to local history")
+    commands.add_parser(
+        "init",
+        help="write a default user config file",
+        description="Create the user config file if it does not already exist. Never writes into a skill directory.",
+    )
+    doctor_command = commands.add_parser(
+        "doctor",
+        help="check Semgrep, bundled self-tests, and config",
+        description="Verify the local install. Docker detonation is deferred; --docker reports that limitation and exits 1.",
+    )
+    doctor_command.add_argument("--llm", nargs="?", const="__flag__", metavar="PROVIDER:MODEL", help="also make one reader call; omit the value to use [llm] from config")
+    doctor_command.add_argument("--llm-base-url", help="override the provider base URL")
+    doctor_command.add_argument("--llm-key-env", help="environment variable that holds the API key")
+    doctor_command.add_argument("--docker", action="store_true", help="report that Docker detonation is deferred and unavailable")
+    history_command = commands.add_parser("history", help="list recent scan history")
+    history_command.add_argument("--limit", type=int, default=20, help="maximum rows to print (default: 20)")
+    history_command.add_argument("--verify", action="store_true", help="verify the history hash chain")
+    show_command = commands.add_parser("show", help="show one stored scan")
+    show_command.add_argument("run_id", help="history run id")
+    approve_command = commands.add_parser("approve", help="approve findings for an exact content hash")
+    approve_command.add_argument("run_id", help="history run id")
+    approve_command.add_argument("--reason", required=True, help="why this exact skill content is accepted")
+    approve_command.add_argument("--accept", action="append", default=[], metavar="RULE", help="finding rule id to accept; may be repeated")
+    approvals_command = commands.add_parser("approvals", help="list or revoke stored approvals")
     approvals = approvals_command.add_subparsers(dest="approvals_command", required=True, parser_class=_Parser)
-    approvals.add_parser("list")
-    revoke_command = approvals.add_parser("revoke")
-    revoke_command.add_argument("approval_id")
-    diff_command = commands.add_parser("diff")
-    diff_command.add_argument("previous")
-    diff_command.add_argument("candidate")
-    diff_command.add_argument("--format", choices=("text", "markdown", "json"), default="text")
-    diff_command.add_argument("--no-static", action="store_true")
-    diff_command.add_argument("--fail-on", choices=("none", "incomplete", "review_required"), default="incomplete")
-    diff_command.add_argument("--out")
-    review_command = commands.add_parser("review")
-    review_command.add_argument("--base", required=True)
-    review_command.add_argument("--head", default="HEAD")
-    review_command.add_argument("--repo", default=".")
-    review_command.add_argument("--explicit-base", action="store_true")
-    review_command.add_argument("--working-tree", action="store_true")
-    review_command.add_argument("--format", choices=("text", "markdown", "json"), default="text")
-    review_command.add_argument("--no-static", action="store_true")
-    review_command.add_argument("--fail-on", choices=("none", "incomplete", "review_required"), default="incomplete")
-    review_command.add_argument("--out")
+    approvals.add_parser("list", help="list stored approvals")
+    revoke_command = approvals.add_parser("revoke", help="revoke one approval")
+    revoke_command.add_argument("approval_id", help="approval id")
+    diff_command = commands.add_parser(
+        "diff",
+        help="compare two local skill directories",
+        description="Compare a previous skill directory with a candidate directory. Does not execute skill code.",
+    )
+    diff_command.add_argument("previous", help="previous skill directory")
+    diff_command.add_argument("candidate", help="candidate skill directory")
+    diff_command.add_argument("--format", choices=("text", "markdown", "json"), default="text", help="stdout format (default: text)")
+    diff_command.add_argument("--no-static", action="store_true", help="skip Semgrep and compare instructions, files, and references only")
+    diff_command.add_argument("--fail-on", choices=("none", "incomplete", "review_required"), default="incomplete", help="when to exit nonzero (default: incomplete)")
+    diff_command.add_argument("--out", metavar="PATH", help="write the rendered report to this file")
+    review_command = commands.add_parser(
+        "review",
+        help="review skill changes between Git revisions",
+        description="Compare skills between Git revisions using read-only Git plumbing. Does not check out or execute skill scripts.",
+    )
+    review_command.add_argument("--base", required=True, metavar="REV", help="base Git revision")
+    review_command.add_argument("--head", default="HEAD", metavar="REV", help="head Git revision (default: HEAD)")
+    review_command.add_argument("--repo", default=".", metavar="PATH", help="Git repository path (default: current directory)")
+    review_command.add_argument("--explicit-base", action="store_true", help="compare against --base directly instead of the merge base")
+    review_command.add_argument("--working-tree", action="store_true", help="compare --base to the working tree")
+    review_command.add_argument("--format", choices=("text", "markdown", "json"), default="text", help="stdout format (default: text)")
+    review_command.add_argument("--no-static", action="store_true", help="skip Semgrep and compare instructions, files, and references only")
+    review_command.add_argument("--fail-on", choices=("none", "incomplete", "review_required"), default="incomplete", help="when to exit nonzero (default: incomplete)")
+    review_command.add_argument("--out", metavar="PATH", help="write the rendered report to this file")
     return parser
 
 
@@ -230,7 +273,7 @@ def _diff_command(args: argparse.Namespace) -> int:
     previous = Path(args.previous)
     candidate = Path(args.candidate)
     if not previous.is_dir() or not candidate.is_dir():
-        raise _Usage("diff requires two existing skill directories")
+        raise _Usage("diff requires two existing skill directories: previous and candidate")
     summary = diff_local_packages(previous, candidate, run_static=not args.no_static)
     return _emit_review(summary, args.format, args.fail_on, args.out)
 
@@ -407,13 +450,13 @@ def _init() -> int:
 
 def _skill_paths(items: Sequence[str], config: object, *, installed: bool) -> list[Path]:
     if not items and not installed:
-        raise _Usage("a skill path is required")
+        raise _Usage("a skill path is required; pass a directory that contains SKILL.md, or use --installed")
     paths: list[Path] = []
     for item in items:
         try:
             found = discover(Path(item))
         except NoSkillError:
-            raise _Usage("no skill") from None
+            raise _Usage(f"no SKILL.md found in {item}") from None
         paths.extend(discovered.path for discovered in found)
     if installed:
         roots = getattr(getattr(config, "discovery", None), "roots", ())
@@ -427,7 +470,7 @@ def _skill_paths(items: Sequence[str], config: object, *, installed: bool) -> li
                 continue
             paths.extend(discovered.path for discovered in found)
     if not paths:
-        raise _Usage("no skill")
+        raise _Usage("no SKILL.md found in the requested paths or discovery roots")
     return paths
 
 
