@@ -49,7 +49,7 @@ Merge in this order:
 1. https://github.com/Manav1712/tokensand-hack/pull/25 — cleanup and engineering quality
 2. https://github.com/Manav1712/tokensand-hack/pull/26 — packaging and CLI
 3. https://github.com/Manav1712/tokensand-hack/pull/28 — community files and documentation
-4. Examples, CI, and release preparation — this branch
+4. https://github.com/Manav1712/tokensand-hack/pull/29 — examples, CI, and release preparation
 
 ## Remaining defects and limitations
 
