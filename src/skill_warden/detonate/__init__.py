@@ -1,1 +1,1 @@
-"""Detonation stage. It runs only when the caller passes --detonate."""
+"""Detonation stage. `--detonate` fails closed; Docker execution is deferred."""

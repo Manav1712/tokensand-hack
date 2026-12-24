@@ -1,4 +1,4 @@
-"""Jail plan and skill packing. Detonation itself returns in M6."""
+"""Jail plan and skill packing. Docker detonation is deferred and unused by supported commands."""
 
 import os
 import tarfile
