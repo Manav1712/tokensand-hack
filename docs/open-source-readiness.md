@@ -28,8 +28,8 @@ Recorded before cleanup:
 | --- | --- | --- | --- |
 | OSS-01 | Repository audit and cleanup | Completed | Inventory in `docs/repository-inventory.md`; leftover root `docker/` and ClickHouse editor setting removed |
 | OSS-02 | Engineering standards and code quality | Completed | `AGENTS.md` added; stale detonation comments corrected |
-| OSS-03 | Packaging and installation | Pending | PyPI name `skill-warden` is taken by an unrelated project |
-| OSS-04 | Developer experience and CLI polish | Pending | Help text, `--version`, error messages |
+| OSS-03 | Packaging and installation | Completed | Wheel and sdist built; isolated installs verified. Name recommendation: `agent-skill-warden` |
+| OSS-04 | Developer experience and CLI polish | Completed | Help text, `--version`, doctor diagnostics, error messages |
 | OSS-05 | Open-source infrastructure | Pending | No `LICENSE` on `main`; GitHub reports `license: null` |
 | OSS-06 | Professional documentation with Mintlify | Pending | Source will live in `docs/site/` |
 | OSS-07 | Examples and onboarding | Pending | Existing demo covers one weakening case |

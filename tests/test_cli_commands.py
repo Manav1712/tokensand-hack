@@ -259,3 +259,26 @@ def test_verify_reports_a_broken_chain() -> None:
         conn.execute("UPDATE verdicts SET detail = 'tampered'")
 
     assert main(["history", "--verify"]) == 1
+
+
+def test_help_and_version(capsys: pytest.CaptureFixture[str]) -> None:
+    from skill_warden.cli import main
+
+    assert main(["--version"]) == 0
+    assert capsys.readouterr().out.strip() == "skill-warden 0.1.0"
+
+    with pytest.raises(SystemExit) as caught:
+        main(["--help"])
+    assert caught.value.code == 0
+    help_text = capsys.readouterr().out
+    assert "scan" in help_text
+    assert "diff" in help_text
+    assert "review" in help_text
+    assert "--version" in help_text
+
+    with pytest.raises(SystemExit) as scan_help:
+        main(["scan", "--help"])
+    assert scan_help.value.code == 0
+    scan_text = capsys.readouterr().out
+    assert "deferred Docker detonation" in scan_text
+    assert "already the default" in scan_text

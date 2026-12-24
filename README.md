@@ -25,7 +25,7 @@ Skill Warden runs locally and in CI with **no account, no API key, no Docker dae
 
 ## Installation (Developer Preview)
 
-> **Distribution name note:** The package name `skill-warden` currently collides with an existing PyPI package. Until a public PyPI name is finalized (for example `agent-skill-warden` or `skill-diff-warden`), install from source in an isolated environment.
+> **Distribution name note:** The PyPI name `skill-warden` belongs to an unrelated project. Do not run `pip install skill-warden` to install this repository. Until the maintainer publishes under a chosen name (recommended: `agent-skill-warden`; see `docs/packaging.md`), install from source in an isolated environment.
 
 ```bash
 python3 -m venv .venv
