@@ -1,0 +1,18 @@
+---
+title: "Threat model"
+description: "Assets, attackers, and the mitigations currently implemented."
+---
+
+Skill Warden protects the machine that runs the tool, the reviewer's attention, and secrets in the local environment.
+
+It assumes a skill update may try to:
+
+- weaken or waive confirmation for push, publish, or delete
+- expand a target scope
+- hide a new destination in a helper script
+- smuggle instructions through Unicode obfuscation
+- inject terminal, Markdown, or workflow-command output
+
+Current mitigations include hostile-tree intake, fail-closed Semgrep, content-hash approvals, and report sanitization.
+
+The full engineering note is `docs/threat-model.md`.

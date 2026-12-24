@@ -1,0 +1,16 @@
+---
+title: "Understanding safeguard changes"
+description: "How Skill Warden classifies confirmation and scope changes."
+---
+
+`diff` and `review` extract English instructions for Git push, publication, deletion, and explicit read-only or sensitive-data restrictions.
+
+A safeguard change is directional:
+
+- **Safeguard added**: a confirmation or restriction appeared. This is reported separately from review-required weakenings.
+- **Safeguard weakened or removed**: a confirmation disappeared, was waived, or a restriction was loosened. These changes need human review.
+- **Scope expanded**: for example, a publish target moved from staging to production.
+
+The extractor is conservative. Paraphrased or non-English instructions may be classified as unknown.
+
+Detecting a confirmation sentence in `SKILL.md` does not prove that an agent runtime will ask the user before acting.

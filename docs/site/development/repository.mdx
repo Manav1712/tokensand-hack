@@ -1,0 +1,18 @@
+---
+title: "Repository organization"
+description: "Where product code, tests, fixtures, and docs live."
+---
+
+| Path | Role |
+| --- | --- |
+| `src/skill_warden/` | Product package |
+| `tests/` | Unit, contract, packaging, and Docker tests |
+| `fixtures/` | Inert skills and rule cases |
+| `examples/` | Demonstrations, not evaluation data |
+| `eval/` | Evaluation manifests and baselines |
+| `docs/` | Architecture, decisions, and this site under `docs/site/` |
+| `scripts/ci.py` | Local and CI quality gates |
+
+`demo/` is a historical React visualization and is not the supported product.
+
+Deferred detonation research modules remain in the package and stay off the supported command path.

@@ -1,0 +1,21 @@
+---
+title: "Comparing two versions"
+description: "Compare a previous skill directory with a candidate directory."
+---
+
+```bash
+skill-warden diff PREVIOUS CANDIDATE
+```
+
+Both arguments must be existing skill directories. `diff` builds immutable snapshots, compares files, findings, capabilities, references, and English instruction safeguards, then prints a review report.
+
+```bash
+skill-warden diff PREVIOUS CANDIDATE --format markdown
+skill-warden diff PREVIOUS CANDIDATE --format json
+```
+
+`--no-static` skips Semgrep and still compares instructions, files, and references.
+
+`--fail-on` defaults to `incomplete`. Use `--fail-on review_required` if CI should fail when a skill needs human review.
+
+`diff` currently uses built-in analysis defaults. It does not read `[scan]` or `[static]` from the user config.

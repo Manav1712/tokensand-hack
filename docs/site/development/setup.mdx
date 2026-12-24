@@ -1,0 +1,16 @@
+---
+title: "Development setup"
+description: "Create a virtualenv and run the local checks."
+---
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/skill-warden doctor
+.venv/bin/python scripts/ci.py lint
+.venv/bin/python scripts/ci.py types
+.venv/bin/python scripts/ci.py imports
+.venv/bin/python -m pytest -q
+```
+
+See [Testing](/development/testing) for the full PR gate.

@@ -1,0 +1,33 @@
+---
+title: "Five-minute quickstart"
+description: "Compare two local skill directories without an API key."
+---
+
+This quickstart uses the repository demo and does not need an LLM API key.
+
+1. Install from a checkout as described in [Installation](/installation).
+2. From the repository root, compare the demo skill:
+
+```bash
+.venv/bin/skill-warden diff \
+  examples/skill-update-demo/previous/deployment \
+  examples/skill-update-demo/candidate/deployment
+```
+
+The candidate waives confirmation and expands the publish target from staging to production. The report should mark the skill as review required.
+
+3. Scan a single inert fixture:
+
+```bash
+.venv/bin/skill-warden scan fixtures/skills/clean-date --no-history
+```
+
+A clean fixture should exit `0` with `ALLOW`.
+
+4. If you are in a Git checkout with skill changes:
+
+```bash
+.venv/bin/skill-warden review --base origin/main
+```
+
+`review` reads Git objects directly. It does not check out or execute skill scripts.

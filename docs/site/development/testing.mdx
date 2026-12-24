@@ -1,0 +1,15 @@
+---
+title: "Testing"
+description: "Default tests, packaging smoke tests, and the PR gate."
+---
+
+```bash
+.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest -o addopts= -m packaging -q
+.venv/bin/python scripts/eval_review.py
+.venv/bin/python scripts/ci.py pr
+```
+
+Default pytest skips Docker, live-model, and packaging tests. The PR gate runs lint, strict mypy, import-linter, coverage, and diff-scoped mutation testing.
+
+Do not weaken those gates to make CI pass. Do not execute skill fixture scripts while writing tests.

@@ -1,0 +1,18 @@
+---
+title: "GitHub Actions"
+description: "Review skill changes on pull requests with read-only permissions."
+---
+
+Copy `docs/examples/skill-review.yml` into `.github/workflows/`.
+
+The example:
+
+- triggers on `pull_request`, never `pull_request_target`
+- sets `permissions: contents: read`
+- checks out with `fetch-depth: 0` and `submodules: false`
+- uses no repository secrets
+- writes Markdown to `$GITHUB_STEP_SUMMARY`
+
+Until a distribution name is published, the workflow cannot install this project with `pip install skill-warden`. That command installs an unrelated package. Install from a trusted wheel or a pinned source checkout that you control.
+
+Do not execute skill scripts in the workflow. Skill Warden reads Git objects; the workflow should not run files from the reviewed skill.

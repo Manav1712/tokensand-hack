@@ -1,0 +1,19 @@
+---
+title: "Trust boundaries"
+description: "What Skill Warden trusts, and what it treats as hostile input."
+---
+
+Trusted:
+
+- the installed Skill Warden package and its bundled rules
+- user config, approvals, and expectations loaded from paths the user controls
+- the Git binary used for read-only plumbing
+
+Untrusted:
+
+- skill directories and every file inside them
+- Git objects from the reviewed repository
+- Semgrep output derived from those files
+- optional model responses
+
+Skill contents cannot choose scanner flags, suppress rules, or write approvals. Reports escape untrusted text before printing it.

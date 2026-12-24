@@ -1,0 +1,18 @@
+---
+title: "Product purpose"
+description: "Why skill updates need a review that ordinary diffs often miss."
+---
+
+A skill update can change agent behavior without looking dramatic in `git diff`.
+
+Skill Warden looks for changes such as:
+
+- a human confirmation requirement that was weakened, removed, or waived
+- a publication or deployment target that expanded
+- a helper script that gained a new external destination while `SKILL.md` stayed the same
+- instructions that start referencing a previously unused script
+- edits confined to supporting Markdown files
+
+The tool reports observed evidence. It does not prove that a skill is safe, and it does not prove that an agent will honor a documented confirmation step at runtime.
+
+See [Known limitations](/concepts/limitations).

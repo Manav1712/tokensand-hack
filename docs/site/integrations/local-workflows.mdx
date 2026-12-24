@@ -1,0 +1,18 @@
+---
+title: "Local developer workflows"
+description: "Use Skill Warden before pushing a skill update."
+---
+
+Typical local loop:
+
+```bash
+skill-warden doctor
+skill-warden review --base origin/main --working-tree
+skill-warden diff path/to/previous path/to/candidate
+```
+
+Use `--working-tree` when you want to review uncommitted skill edits.
+
+Keep the default offline path unless you explicitly pass `--llm`. Hosted model calls send skill text off the machine.
+
+`skill-warden init` writes a user config file. It never writes into a skill directory.

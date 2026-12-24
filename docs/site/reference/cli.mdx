@@ -1,0 +1,27 @@
+---
+title: "CLI commands"
+description: "Public skill-warden commands and their current behavior."
+---
+
+Run `skill-warden --help` or `skill-warden COMMAND --help` for the current flags.
+
+| Command | Purpose |
+| --- | --- |
+| `scan` | Scan one or more skill directories |
+| `diff` | Compare two local skill directories |
+| `review` | Compare skills between Git revisions |
+| `init` | Write a default user config if none exists |
+| `doctor` | Check Semgrep, bundled self-tests, and config |
+| `history` | List recent scans; `--verify` checks the hash chain |
+| `show` | Show one stored scan |
+| `approve` | Approve findings for an exact content hash |
+| `approvals list` | List stored approvals |
+| `approvals revoke` | Revoke one approval |
+
+`--version` prints `skill-warden` and the package version.
+
+Unsupported in this release:
+
+- `--detonate`
+- `doctor --docker`
+- installing from PyPI as `skill-warden`

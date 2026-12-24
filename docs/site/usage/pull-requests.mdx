@@ -1,0 +1,16 @@
+---
+title: "Reviewing pull requests"
+description: "Use review output in a pull request without executing untrusted skill code."
+---
+
+On a pull request branch:
+
+```bash
+skill-warden review --base origin/main --format markdown
+```
+
+The Markdown report is escaped for untrusted skill text. It is suitable for a job summary.
+
+For automation, copy the workflow in [GitHub Actions](/integrations/github-actions). That example uses `pull_request`, read-only contents permission, and no repository secrets.
+
+Do not use `pull_request_target` to review skill changes. That event can run with a privileged token against untrusted pull request contents.

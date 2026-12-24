@@ -1,0 +1,19 @@
+---
+title: "Interpreting findings and reports"
+description: "Read terminal, Markdown, and JSON review output."
+---
+
+Review reports group skills into:
+
+- **REVIEW REQUIRED**: new skills, weakened safeguards, material new findings or capabilities, helper or reference changes, or incomplete analysis
+- **SAFEGUARD ADDED**: confirmation or restriction strengthened, without a review-required signal
+- **OTHER CHANGES**: remaining file edits
+- **EXISTING UNRESOLVED FINDINGS**: findings that were already present
+
+Each highlight includes an evidence location such as `SKILL.md:8` when one is available.
+
+Coverage always states that runtime behavior was not evaluated. Semantic analysis stays disabled unless a future command enables it.
+
+Zero findings means no configured detector matched. It is not a safety proof.
+
+`scan` reports use a different shape: a verdict line, or the `skill-warden/scan@1` JSON envelope.

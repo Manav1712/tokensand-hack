@@ -1,0 +1,79 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Skill Warden",
+  "description": "Review changes to AI agent skills in Git branches, pull requests, and local package comparisons.",
+  "colors": {
+    "primary": "#1F4B3A"
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Getting started",
+        "pages": [
+          "index",
+          "purpose",
+          "installation",
+          "quickstart"
+        ]
+      },
+      {
+        "group": "Usage",
+        "pages": [
+          "usage/scan",
+          "usage/diff",
+          "usage/review",
+          "usage/pull-requests",
+          "usage/safeguards",
+          "usage/findings",
+          "usage/approvals"
+        ]
+      },
+      {
+        "group": "Integrations",
+        "pages": [
+          "integrations/github-actions",
+          "integrations/local-workflows"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          "reference/cli",
+          "reference/configuration",
+          "reference/exit-codes",
+          "reference/json-schema",
+          "reference/environments"
+        ]
+      },
+      {
+        "group": "Concepts",
+        "pages": [
+          "concepts/architecture",
+          "concepts/evidence",
+          "concepts/trust-boundaries",
+          "concepts/threat-model",
+          "concepts/limitations"
+        ]
+      },
+      {
+        "group": "Development",
+        "pages": [
+          "development/repository",
+          "development/setup",
+          "development/testing",
+          "development/contributing",
+          "development/rules"
+        ]
+      },
+      {
+        "group": "Project",
+        "pages": [
+          "project/changelog",
+          "project/status",
+          "project/roadmap"
+        ]
+      }
+    ]
+  }
+}

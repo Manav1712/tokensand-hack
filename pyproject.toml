@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Review changes to AI agent skills in Git branches, pull requests, and local package comparisons."
 readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 authors = [{ name = "Skill Warden contributors" }]
 keywords = [
@@ -64,6 +65,8 @@ include = [
     "/src",
     "/tests",
     "/README.md",
+    "/LICENSE",
+    "/NOTICE",
     "/pyproject.toml",
 ]
 

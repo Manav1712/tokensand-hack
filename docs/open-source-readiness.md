@@ -30,8 +30,8 @@ Recorded before cleanup:
 | OSS-02 | Engineering standards and code quality | Completed | `AGENTS.md` added; stale detonation comments corrected |
 | OSS-03 | Packaging and installation | Completed | Wheel and sdist built; isolated installs verified. Name recommendation: `agent-skill-warden` |
 | OSS-04 | Developer experience and CLI polish | Completed | Help text, `--version`, doctor diagnostics, error messages |
-| OSS-05 | Open-source infrastructure | Pending | No `LICENSE` on `main`; GitHub reports `license: null` |
-| OSS-06 | Professional documentation with Mintlify | Pending | Source will live in `docs/site/` |
+| OSS-05 | Open-source infrastructure | Completed | MIT `LICENSE` prepared for maintainer review; `NOTICE` records fixture licenses |
+| OSS-06 | Professional documentation with Mintlify | Completed | `mint validate` and `mint broken-links` passed; local preview rendered |
 | OSS-07 | Examples and onboarding | Pending | Existing demo covers one weakening case |
 | OSS-08 | CI and release preparation | Pending | Do not publish packages or docs |
 | OSS-09 | Final integration and quality review | Pending | Four stacked PRs |

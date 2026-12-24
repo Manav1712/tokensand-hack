@@ -1,0 +1,14 @@
+---
+title: "Evidence model"
+description: "Findings, evidence locations, and content hashes."
+---
+
+Skill Warden separates:
+
+- **Findings**: detector hits with a stable rule identifier, severity, and location
+- **Evidence**: observed instruction or capability facts with a source location
+- **Content hash v2**: a whole-package hash over captured file bytes
+
+Approvals bind to that hash. A one-byte change produces a different identity.
+
+Reports cite locations such as `SKILL.md:8` so a reviewer can open the relevant line. Those citations are observations, not proof of runtime behavior.

@@ -1,0 +1,24 @@
+---
+title: "Scanning a skill"
+description: "Run offline static analysis on one or more skill directories."
+---
+
+```bash
+skill-warden scan PATH --no-history
+```
+
+`scan` loads the skill as untrusted bytes, runs bundled Semgrep rules, and prints a verdict.
+
+Useful flags:
+
+- `--format json` writes the `skill-warden/scan@1` envelope
+- `--out FILE` writes that JSON report to a file
+- `--no-history` skips the local SQLite history
+- `--rules FILE` adds a Semgrep config
+- `--llm PROVIDER:MODEL` enables the optional tool-free reader
+
+The reader stays off unless `--llm` is passed. `--no-llm` is only needed if you also passed `--llm`.
+
+`--detonate` is accepted and fails closed. Docker detonation is deferred.
+
+Exit codes: `0` ALLOW, `10` ASK, `20` BLOCK, `2` usage or configuration error.
