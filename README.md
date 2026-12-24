@@ -60,6 +60,8 @@ skill-warden diff examples/skill-update-demo/previous/deployment \
                   examples/skill-update-demo/candidate/deployment
 ```
 
+More demonstrations, including ordinary edits and companion-file changes, are in `examples/`.
+
 ### 3. Scan a single skill directory
 
 ```bash
@@ -112,6 +114,7 @@ Copy `docs/examples/skill-review.yml` into `.github/workflows/`. It uses:
 - `submodules: false` and `fetch-depth: 0`
 - Zero repository secrets and zero execution of reviewed skill code
 - Output written directly to `$GITHUB_STEP_SUMMARY`
+- Installation from a pinned Skill Warden commit, because `pip install skill-warden` currently installs an unrelated project
 
 ## Security and Analysis Limitations
 

@@ -21,9 +21,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install trusted Skill Warden release
-        # Pin to a verified release tag or wheel hash in production.
-        run: python -m pip install --no-cache-dir "skill-warden==0.1.0"
+      - name: Install a trusted Skill Warden build
+        # Do not run `pip install skill-warden`. That PyPI name currently
+        # belongs to an unrelated project. Pin a reviewed commit or a verified wheel.
+        run: python -m pip install --no-cache-dir "skill-warden @ git+https://github.com/Manav1712/tokensand-hack.git@COMMIT"
 
       - name: Review changed agent skills
         run: |

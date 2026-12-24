@@ -32,9 +32,9 @@ Recorded before cleanup:
 | OSS-04 | Developer experience and CLI polish | Completed | Help text, `--version`, doctor diagnostics, error messages |
 | OSS-05 | Open-source infrastructure | Completed | MIT `LICENSE` prepared for maintainer review; `NOTICE` records fixture licenses |
 | OSS-06 | Professional documentation with Mintlify | Completed | `mint validate` and `mint broken-links` passed; local preview rendered |
-| OSS-07 | Examples and onboarding | Pending | Existing demo covers one weakening case |
-| OSS-08 | CI and release preparation | Pending | Do not publish packages or docs |
-| OSS-09 | Final integration and quality review | Pending | Four stacked PRs |
+| OSS-07 | Examples and onboarding | Completed | Four demonstration cases plus the existing safeguard-waiver demo |
+| OSS-08 | CI and release preparation | Completed | Packaging and docs jobs added; release steps in `docs/release.md` |
+| OSS-09 | Final integration and quality review | Completed | Handoff in `docs/open-source-handoff.md` |
 
 ## Integration order
 

@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Open-source readiness tracker, repository inventory, and contributor notes.
 - CLI `--help` descriptions and `--version`.
 - Packaging metadata and local wheel/sdist validation notes.
+- Demonstration examples for ordinary, strengthened, weakened, and companion-file updates.
+- Release preparation notes in `docs/release.md`.
+- Packaging and documentation checks in the PR workflow.
 
 ### Changed
 
